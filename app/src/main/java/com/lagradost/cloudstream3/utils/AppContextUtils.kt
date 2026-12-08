@@ -560,15 +560,14 @@ object AppContextUtils {
         }
 
         runOnUiThread {
-            AlertDialog.Builder(this).apply {
-                setTitle(repositoryData.name)
-                setMessage(R.string.download_all_plugins_from_repo)
-                setPositiveButton(R.string.open_downloaded_repo) { _, _ ->
-                    openAddedRepo()
-                }
-                setNegativeButton(R.string.dismiss, null)
-                show().setDefaultFocus()
-            }
+            ComposeUtilityDialogs.showConfirmGlassDialog(
+                context = this,
+                title = repositoryData.name,
+                message = getString(R.string.download_all_plugins_from_repo),
+                positiveText = getString(R.string.open_downloaded_repo),
+                negativeText = getString(R.string.dismiss),
+                onPositive = { openAddedRepo() },
+            )
         }
     }
 

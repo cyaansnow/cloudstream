@@ -17,11 +17,14 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.net.toUri
-import androidx.core.view.doOnLayout
 import androidx.core.view.isGone
-import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
@@ -37,10 +40,10 @@ import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
-import com.lagradost.cloudstream3.databinding.FragmentHomeBinding
 import com.lagradost.cloudstream3.databinding.HomeEpisodesExpandedBinding
 import com.lagradost.cloudstream3.databinding.HomeSelectMainpageBinding
 import com.lagradost.cloudstream3.databinding.TvtypesChipsBinding
@@ -51,12 +54,16 @@ import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
-import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
+import com.lagradost.cloudstream3.ui.result.ResultViewModel2
+import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
+import com.lagradost.cloudstream3.ui.result.getId
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_PLAY_FILE
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
+import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchHelper.handleSearchClickCallback
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
@@ -73,12 +80,11 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
-import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper
-import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
-import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.EmptyEvent
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 import com.lagradost.cloudstream3.utils.TvChannelUtils
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -86,13 +92,14 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
-import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import android.content.res.Configuration
 
 private const val TAG = "HomeFragment"
 
-class HomeFragment : BaseFragment<FragmentHomeBinding>(
-    BindingCreator.Bind(FragmentHomeBinding::bind)
-) {
+class HomeFragment : Fragment() {
     companion object {
         // Used for configuration changed events to fix any popups that are not attached to a fragment
         val configEvent = EmptyEvent()
@@ -142,138 +149,73 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         ): BottomSheetDialog {
             val context = this
             val bottomSheetDialogBuilder = BottomSheetDialog(context)
-            val binding: HomeEpisodesExpandedBinding = HomeEpisodesExpandedBinding.inflate(
-                bottomSheetDialogBuilder.layoutInflater,
-                null,
-                false
-            )
-            bottomSheetDialogBuilder.setContentView(binding.root)
-            //val title = bottomSheetDialogBuilder.findViewById<TextView>(R.id.home_expanded_text)!!
-
-            //title.findViewTreeLifecycleOwner().lifecycle.addObserver()
-
             val item = expand.list
-            binding.homeExpandedText.text = item.name
-            // val recycle =
-            //    bottomSheetDialogBuilder.findViewById<AutofitRecyclerView>(R.id.home_expanded_recycler)!!
-            //val titleHolder =
-            //    bottomSheetDialogBuilder.findViewById<FrameLayout>(R.id.home_expanded_drag_down)!!
+            val itemsState = androidx.compose.runtime.mutableStateOf(item.list)
+            val hasNextState = androidx.compose.runtime.mutableStateOf(expand.hasNext)
+            var isLoadingMore = false
 
-            // main {
-            //(bottomSheetDialogBuilder.ownerActivity as androidx.fragment.app.FragmentActivity?)?.supportFragmentManager?.fragments?.lastOrNull()?.viewLifecycleOwner?.apply {
-            //    println("GOT LIFE: lifecycle $this")
-            //    this.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            //        override fun onResume(owner: LifecycleOwner) {
-            //            super.onResume(owner)
-            //            println("onResume!!!!")
-            //            bottomSheetDialogBuilder?.ownShow()
-            //        }
-
-            //        override fun onStop(owner: LifecycleOwner) {
-            //            super.onStop(owner)
-            //            bottomSheetDialogBuilder?.ownHide()
-            //        }
-            //    })
-            //}
-            // }
-            //val delete = bottomSheetDialogBuilder.home_expanded_delete
-            binding.homeExpandedDelete.isGone = deleteCallback == null
-            if (deleteCallback != null) {
-                binding.homeExpandedDelete.setOnClickListener {
-                    try {
-                        val builder: AlertDialog.Builder = AlertDialog.Builder(context)
-                        val dialogClickListener =
-                            DialogInterface.OnClickListener { _, which ->
-                                when (which) {
-                                    DialogInterface.BUTTON_POSITIVE -> {
-                                        deleteCallback.invoke()
-                                        bottomSheetDialogBuilder.dismissSafe(this)
-                                    }
-
-                                    DialogInterface.BUTTON_NEGATIVE -> {}
-                                }
-                            }
-
-                        builder.setTitle(R.string.clear_history)
-                            .setMessage(
-                                context.getString(R.string.delete_message).format(
-                                    item.name
+            val composeView = androidx.compose.ui.platform.ComposeView(context).apply {
+                setViewCompositionStrategy(
+                    androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnDetachedFromWindow
+                )
+                setContent {
+                    com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings {
+                        ExpandedGridScreen(
+                            title = item.name,
+                            items = itemsState.value,
+                            isHorizontalImages = item.isHorizontalImages,
+                            hasNext = hasNextState.value,
+                            canDelete = deleteCallback != null,
+                            onItemClick = { response ->
+                                val callback = SearchClickCallback(
+                                    SEARCH_ACTION_LOAD,
+                                    this,
+                                    -1,
+                                    response
                                 )
-                            )
-                            .setPositiveButton(R.string.delete, dialogClickListener)
-                            .setNegativeButton(R.string.cancel, dialogClickListener)
-                            .show().setDefaultFocus()
-                    } catch (e: Exception) {
-                        logError(e)
-                        // ye you somehow fucked up formatting did you?
-                    }
-                }
-            }
-            binding.homeExpandedDragDown.setOnClickListener {
-                bottomSheetDialogBuilder.dismissSafe(this)
-            }
-
-
-            // Span settings
-            binding.homeExpandedRecycler.spanCount = context.getSpanCount(item.isHorizontalImages)
-            binding.homeExpandedRecycler.setRecycledViewPool(SearchAdapter.sharedPool)
-            binding.homeExpandedRecycler.adapter =
-                SearchAdapter(binding.homeExpandedRecycler,item.isHorizontalImages) { callback ->
-                    handleSearchClickCallback(callback)
-                    if (callback.action == SEARCH_ACTION_LOAD || callback.action == SEARCH_ACTION_PLAY_FILE) {
-                        bottomSheetDialogBuilder.ownHide() // we hide here because we want to resume it later
-                        //bottomSheetDialogBuilder.dismissSafe(this)
-                    }
-                }.apply {
-                    submitList(item.list)
-                    hasNext = expand.hasNext
-                }
-
-            binding.homeExpandedRecycler.addOnScrollListener(object :
-                RecyclerView.OnScrollListener() {
-                var expandCount = 0
-                val name = expand.list.name
-
-                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                    super.onScrollStateChanged(recyclerView, newState)
-
-                    val adapter = recyclerView.adapter
-                    if (adapter !is SearchAdapter) return
-
-                    val count = adapter.itemCount
-                    val currentHasNext = adapter.hasNext
-                    //!recyclerView.canScrollVertically(1)
-                    if (!recyclerView.isRecyclerScrollable() && currentHasNext && expandCount != count) {
-                        expandCount = count
-                        ioSafe {
-                            expandCallback?.invoke(name)?.let { newExpand ->
-                                (recyclerView.adapter as? SearchAdapter?)?.apply {
-                                    hasNext = newExpand.hasNext
-                                    submitList(newExpand.list.list)
+                                handleSearchClickCallback(callback)
+                                bottomSheetDialogBuilder.ownHide()
+                            },
+                            onLoadMore = {
+                                if (!isLoadingMore && hasNextState.value && expandCallback != null) {
+                                    isLoadingMore = true
+                                    ioSafe {
+                                        try {
+                                            val newExpand = expandCallback.invoke(item.name)
+                                            if (newExpand != null) {
+                                                itemsState.value = newExpand.list.list
+                                                hasNextState.value = newExpand.hasNext
+                                            }
+                                        } finally {
+                                            isLoadingMore = false
+                                        }
+                                    }
                                 }
-                            }
-                        }
+                            },
+                            onDeleteAll = deleteCallback?.let { cb ->
+                                {
+                                    cb.invoke()
+                                    bottomSheetDialogBuilder.dismissSafe(this@loadHomepageList)
+                                }
+                            },
+                            onDismiss = {
+                                bottomSheetDialogBuilder.dismissSafe(this@loadHomepageList)
+                            },
+                        )
                     }
                 }
-            })
-
-            val spanListener = Runnable {
-                binding.homeExpandedRecycler.spanCount = context.getSpanCount(item.isHorizontalImages)
-                // We want to rebind everything to update the UI, however we also want to avoid
-                // any animations ect, this is the easiest way to do this, and the most correct
-                @SuppressLint("NotifyDataSetChanged")
-                binding.homeExpandedRecycler.adapter?.notifyDataSetChanged()
             }
 
-            configEvent += spanListener
-
+            bottomSheetDialogBuilder.setContentView(composeView)
+            bottomSheetDialogBuilder.window?.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+            bottomSheetDialogBuilder.behavior.state =
+                com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            bottomSheetDialogBuilder.behavior.skipCollapsed = true
             bottomSheetDialogBuilder.setOnDismissListener {
                 dismissCallback.invoke()
-                configEvent -= spanListener
             }
-
-            //(recycle.adapter as SearchAdapter).notifyDataSetChanged()
-
             bottomSheetDialogBuilder.show()
             return bottomSheetDialogBuilder
         }
@@ -388,168 +330,59 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             validAPIs.add(0, noneApi)
             //val builder: AlertDialog.Builder = AlertDialog.Builder(this)
             //builder.setView(R.layout.home_select_mainpage)
-            val builder =
-                BottomSheetDialog(this)
+            val isMultiLang = getApiProviderLangSettings().let { set ->
+                set.size > 1 || set.contains(AllLanguagesName)
+            }
+            val preSelectedTypes = DataStoreHelper.homePreference.toMutableList()
 
-            builder.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            val binding: HomeSelectMainpageBinding = HomeSelectMainpageBinding.inflate(
-                builder.layoutInflater,
-                null,
-                false
-            )
-
-            builder.setContentView(binding.root)
-            builder.show()
-            builder.let { dialog ->
-                val isMultiLang = getApiProviderLangSettings().let { set ->
-                    set.size > 1 || set.contains(AllLanguagesName)
-                }
-                //dialog.window?.setGravity(Gravity.BOTTOM)
-
-                var currentApiName = selectedApiName
-
-                var currentValidApis: MutableList<MainAPI> = mutableListOf()
-                val preSelectedTypes = DataStoreHelper.homePreference.toMutableList()
-
-                binding.cancelBtt.setOnClickListener {
-                    dialog.dismissSafe()
-                }
-
-                binding.applyBtt.setOnClickListener {
-                    if (currentApiName != selectedApiName) {
-                        currentApiName?.let(callback)
-                    }
-                    dialog.dismissSafe()
-                }
-
-                var pinnedphashset = DataStoreHelper.pinnedProviders.toHashSet()
-
-                val listView = dialog.findViewById<ListView>(R.id.listview1)
-
-                val arrayAdapter = object : ArrayAdapter<String>(
-                    this, R.layout.sort_bottom_single_provider_choice,
-                    mutableListOf()
-                ) {
-                    override fun getView(
-                        position: Int,
-                        convertView: View?,
-                        parent: ViewGroup
-                    ): View {
-                        val view = convertView ?: LayoutInflater.from(context)
-                            .inflate(R.layout.sort_bottom_single_provider_choice, parent, false)
-                        val titleText = view.findViewById<TextView>(R.id.text1)
-                        val pinIcon = view.findViewById<ImageView>(R.id.pinicon)
-                        val settingsIcon = view.findViewById<ImageView>(R.id.action_settings)
-
-                        val name = getItem(position)
-                        titleText?.text = name
-                        val providerApi = currentValidApis[position]
-                        val isPinned =
-                            pinnedphashset.contains(providerApi.name)
-                        pinIcon.visibility = if (isPinned) View.VISIBLE else View.GONE
-
-                        val pluginInstance = providerApi.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
-                        val isDownloadedPluginWithSettings = pluginInstance?.openSettings != null && !isLayout(TV)
-
-                        settingsIcon.visibility = if (isDownloadedPluginWithSettings) View.VISIBLE else View.GONE
-                        if (isDownloadedPluginWithSettings) {
-                            settingsIcon.setOnClickListener {
-                                try {
-                                    val activityContext = it.context.getActivity() ?: it.context
-                                    pluginInstance.openSettings?.invoke(activityContext)
-                                } catch (e: Throwable) {
-                                    logError(e)
-                                }
-                            }
-                        }
-
-                        return view
-                    }
-                }
-                listView?.adapter = arrayAdapter
-                listView?.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-
-                listView?.setOnItemClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty()) {
-                        currentApiName = currentValidApis[i].name
-                        //to switch to apply simply remove this
-                        currentApiName.let(callback)
-                        dialog.dismissSafe()
-                    }
-                }
-
-                fun updateList() {
-                    DataStoreHelper.homePreference = preSelectedTypes
+            showSingleProviderSwitcherSheet(
+                title = getString(R.string.home_change_provider_img_des),
+                validAPIs = validAPIs,
+                selectedApiName = selectedApiName,
+                availableTypes = validAPIs.flatMap { it.supportedTypes }.distinct(),
+                initialSelectedTypes = preSelectedTypes,
+                isMultiLang = isMultiLang,
+                getDisplayName = { getDisplayName(it) ?: it },
+                computeItems = { types ->
+                    DataStoreHelper.homePreference = types
                     val pinnedp = DataStoreHelper.pinnedProviders.toList()
-                    pinnedphashset = pinnedp.toHashSet()
-                    arrayAdapter.clear()
+                    val pinnedSet = pinnedp.toHashSet()
                     val sortedApis = validAPIs
                         .filter {
-                            val isPinned = pinnedphashset.contains(it.name)
-
-                            // Hide pinned NSFW when NSFW not selected. NSFW is distracting when not chosen.
-                            if (isPinned && !preSelectedTypes.contains(TvType.NSFW)) {
+                            val isPinned = pinnedSet.contains(it.name)
+                            if (isPinned && !types.contains(TvType.NSFW)) {
                                 if (it.supportedTypes.all { type -> type == TvType.NSFW }) return@filter false
                             }
-
-                            it.hasMainPage && (isPinned || it.supportedTypes.any(
-                                preSelectedTypes::contains
-                            ))
+                            it.hasMainPage && (isPinned || it.supportedTypes.any(types::contains))
                         }
                         .sortedBy { it.name.lowercase() }
 
                     val sortedApiMap = LinkedHashMap<String, MainAPI>().apply {
                         sortedApis.forEach { put(it.name, it) }
                     }
+                    val pinnedApis = pinnedp.asReversed().mapNotNull { sortedApiMap[it] }
+                    val remainingApis = sortedApis.filterNot { pinnedSet.contains(it.name) }
 
-                    val pinnedApis = pinnedp.asReversed().mapNotNull { name ->
-                        sortedApiMap[name]
-                    }
-
-                    val remainingApis = sortedApis.filterNot { pinnedphashset.contains(it.name) }
-
-                    currentValidApis = mutableListOf<MainAPI>().apply {
+                    val list = mutableListOf<MainAPI>().apply {
                         addAll(validAPIs.take(2))
                         addAll(pinnedApis)
                         addAll(remainingApis)
                     }
-
-                    val names = currentValidApis.map {
-                        val displayName = getDisplayName(it.name)
-                        if (isMultiLang) "${getFlagFromIso(it.lang)?.plus(" ") ?: ""}$displayName" else displayName
-                    }
-                    val index = currentValidApis.map { it.name }.indexOf(currentApiName)
-                    listView?.setItemChecked(index, true)
-                    arrayAdapter.addAll(names)
-                    arrayAdapter.notifyDataSetChanged()
-                }
-                // pin provider on hold
-                listView?.setOnItemLongClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty() && i > 1) {
-                        val pinnedp = DataStoreHelper.pinnedProviders.toMutableList()
-                        val thisapi = currentValidApis[i].name
-                        if (pinnedp.contains(thisapi)) {
-                            pinnedp.remove(thisapi)
-                        } else {
-                            pinnedp.add(thisapi)
-                        }
-                        DataStoreHelper.pinnedProviders = pinnedp.toTypedArray()
-                        updateList()
-                    }
-                    true
-                }
-
-                bindChips(
-                    binding.tvtypesChipsScroll.tvtypesChips,
-                    preSelectedTypes,
-                    validAPIs.flatMap { it.supportedTypes }.distinct()
-                ) { list ->
+                    list to pinnedSet
+                },
+                onTypesChanged = { types ->
                     preSelectedTypes.clear()
-                    preSelectedTypes.addAll(list)
-                    updateList()
-                }
-                updateList()
-            }
+                    preSelectedTypes.addAll(types)
+                },
+                onTogglePin = { apiName ->
+                    val pinnedp = DataStoreHelper.pinnedProviders.toMutableList()
+                    if (pinnedp.contains(apiName)) pinnedp.remove(apiName) else pinnedp.add(apiName)
+                    DataStoreHelper.pinnedProviders = pinnedp.toTypedArray()
+                },
+                onSelect = { apiName ->
+                    callback(apiName)
+                },
+            )
         }
     }
 
@@ -601,35 +434,36 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }
     }
 
-    override fun pickLayout(): Int? =
-        if (isLayout(PHONE)) R.layout.fragment_home else R.layout.fragment_home_tv
+    private val uiState = MutableStateFlow(HomeUiState())
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? {
+    ): View {
         bottomSheetDialog?.ownShow()
-        return super.onCreateView(inflater, container, savedInstanceState)
+        return ComposeView(inflater.context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                val state by uiState.collectAsState()
+                CloudStreamThemeAppSettings {
+                    HomeScreen(
+                        state = state,
+                        onEvent = ::handleEvent,
+                    )
+                }
+            }
+        }
     }
 
     override fun onDestroyView() {
-        (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()
         super.onDestroyView()
     }
 
-    private val apiChangeClickListener = View.OnClickListener { view ->
-        view.context.selectHomepage(currentApiName) { api ->
-            homeViewModel.loadAndCancel(api, forceReload = true, fromUI = true)
-        }
-        /*val validAPIs = view.context?.filterProviderByPreferredMedia()?.toMutableList() ?: mutableListOf()
-
-        validAPIs.add(0, randomApi)
-        validAPIs.add(0, noneApi)
-        view.popupMenuNoIconsAndNoStringRes(validAPIs.mapIndexed { index, api -> Pair(index, api.name) }) {
-            homeViewModel.loadAndCancel(validAPIs[itemId].name)
-        }*/
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        view?.let { fixLayout(it) }
     }
 
     private var currentApiName: String? = null
@@ -659,7 +493,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }
     }
 
-    override fun fixLayout(view: View) {
+    private fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
             padTop = false,
@@ -671,278 +505,152 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         configEvent.invoke()
     }
 
-    @SuppressLint("SetTextI18n")
-    override fun onBindingCreated(binding: FragmentHomeBinding) {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        fixLayout(view)
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
-        (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
-            handleTvBackPress(this)
-        }
-        binding.apply {
-            //homeChangeApiLoading.setOnClickListener(apiChangeClickListener)
-            //homeChangeApiLoading.setOnClickListener(apiChangeClickListener)
-            homeApiFab.setOnClickListener(apiChangeClickListener)
-            homeApiFab.setOnLongClickListener {
-                if (currentApiName == noneApi.name) return@setOnLongClickListener false
-                homeViewModel.loadAndCancel(currentApiName, forceReload = true, fromUI = true)
-                showToast(R.string.action_reload, Toast.LENGTH_SHORT)
-                true
-            }
-            homeChangeApi.setOnClickListener(apiChangeClickListener)
-            homeSwitchAccount.setOnClickListener {
-                activity?.showAccountSelectLinear()
-            }
 
-            val homeMasterAdapter = HomeParentItemAdapterPreview(
-                homeViewModel, accountViewModel
-            )
-            homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
-            homeMasterRecycler.adapter = homeMasterAdapter
+        val ctx = context
+        val settingsManager = ctx?.let { PreferenceManager.getDefaultSharedPreferences(it) }
+        toggleRandomButton = settingsManager?.getBoolean(
+            getString(R.string.random_button_key),
+            false
+        ) ?: false
+        val showTvClock = isLayout(TV) && (settingsManager?.getBoolean(
+            getString(R.string.tv_layout_clock_key),
+            false
+        ) ?: false)
 
-            homeApiFab.isVisible = isLayout(PHONE)
+        uiState.update { it.copy(showTvClock = showTvClock) }
 
-            homePreviewReloadProvider.setOnClickListener {
-                homeViewModel.loadAndCancel(
-                    homeViewModel.apiName.value ?: noneApi.name,
-                    forceReload = true,
-                    fromUI = true
+        homeViewModel.currentAccount.observe(viewLifecycleOwner) { account ->
+            uiState.update { state ->
+                state.copy(
+                    accountName = account?.name,
+                    accountImageUrl = account?.customImage,
+                    accountImageRes = account?.let { acc ->
+                        if (acc.customImage == null) {
+                            DataStoreHelper.profileImages.getOrNull(acc.defaultImageIndex)
+                                ?: DataStoreHelper.profileImages.firstOrNull()
+                        } else null
+                    },
                 )
-                showToast(R.string.action_reload, Toast.LENGTH_SHORT)
             }
-
-            homePreviewSearchButton.setOnClickListener { _ ->
-                // Open blank screen.
-                homeViewModel.queryTextSubmit("")
-            }
-
-            homePreviewSettingsButton.setOnClickListener { view ->
-                val apiName = homeViewModel.apiName.value
-                val plugin = APIHolder.getApiFromNameNull(apiName)
-                    ?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
-                val openSettings = plugin?.openSettings
-                if (openSettings != null) {
-                    try {
-                        val activityContext = view.context.getActivity() ?: view.context
-                        openSettings.invoke(activityContext)
-                    } catch (e: Throwable) {
-                        logError(e)
-                    }
-                }
-            }
-
-            // Load value for toggling Tv layout real time clock. Hide by default at startup
-            // set visibility first, to apply a scroll effect later
-            context?.let {
-                if (isLayout(TV)) {
-                    val settingsManager = PreferenceManager.getDefaultSharedPreferences(it)
-                    val toggleClock =
-                        settingsManager.getBoolean(
-                            getString(R.string.tv_layout_clock_key),
-                            false
-                        )
-                    binding.homeClock.isVisible = toggleClock
-                } else {
-                    binding.homeClock.isVisible = false
-                }
-            }
-
-
-            homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (isLayout(PHONE)) {
-                        // Fab is only relevant to Phone
-                        if (dy > 0) { //check for scroll down
-                            homeApiFab.shrink() // hide
-                            homeRandom.shrink()
-                        } else if (dy < -5) {
-                            if (isLayout(PHONE)) {
-                                homeApiFab.extend() // show
-                                homeRandom.extend()
-                            }
-                        }
-                    } else {
-                        // Header scrolling is only relevant to TV/Emulator
-
-                        val view = recyclerView.findViewHolderForAdapterPosition(0)?.itemView
-                        val scrollParent = binding.homeApiHolder
-
-                        if (view == null) {
-                            // The first view is not visible, so we can assume we have scrolled past it
-                            scrollParent.isVisible = false
-                        } else {
-                            // A bit weird, but this is a major limitation we are working around here
-                            // 1. We cant have a real parent to the recyclerview as android cant layout that without lagging
-                            // 2. We cant put the view in the recyclerview, as it should always be shown
-                            // 3. We cant mirror the view in the recyclerview as then it causes focus issues when swaping out the mirror view
-                            //
-                            // This means that if we want to have a parent view to the recyclerview we are out of luck
-                            // Instead this uses getLocationInWindow to calculate how much the view should be scrolled
-                            // as recyclerView has no scrollY (always 0)
-                            //
-                            // Then it manually "scrolls" it to the correct position
-                            //
-                            // Hopefully getLocationInWindow acts correctly on all devices
-                            val rect = IntArray(2)
-                            view.getLocationInWindow(rect)
-                            scrollParent.isVisible = true
-                            scrollParent.translationY = rect[1].toFloat() - 60.toPx
-
-                            // Move the TV layout real time clock out of the way too
-                            // We check if we have the correct layout and if the clock is enabled
-                            if(isLayout(TV) && binding.homeClock.isVisible) {
-                                val scrollParent = binding.homeClock
-
-                                val rect = IntArray(2)
-                                view.getLocationInWindow(rect)
-                                scrollParent.isVisible = true
-                                scrollParent.translationY = rect[1].toFloat() - 60.toPx
-                            }
-                        }
-                    }
-                    super.onScrolled(recyclerView, dx, dy)
-                    updateTvRailFocus()
-                }
-            })
-
-            homeMasterRecycler.doOnLayout { updateTvRailFocus() }
-
         }
 
-        //Load value for toggling Random button. Hide at startup
-        context?.let {
-            val settingsManager = PreferenceManager.getDefaultSharedPreferences(it)
-            toggleRandomButton =
-                settingsManager.getBoolean(
-                    getString(R.string.random_button_key),
-                    false
-                )
-            binding.homeRandom.visibility = View.GONE
-            binding.homeRandomButtonTv.visibility = View.GONE
-        }
-
-        observe(homeViewModel.apiName) { apiName ->
+        homeViewModel.apiName.observe(viewLifecycleOwner) { apiName ->
             currentApiName = apiName
             val displayApiName = context?.getDisplayName(apiName) ?: apiName
-            binding.apply {
-                homeApiFab.text = displayApiName
-                homeChangeApi.text = displayApiName
-                homePreviewReloadProvider.isGone = (apiName == noneApi.name)
-                homePreviewSearchButton.isGone = (apiName == noneApi.name)
+            val api = APIHolder.getApiFromNameNull(apiName)
+            val plugin = api?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
+            uiState.update { state ->
+                state.copy(
+                    apiName = apiName,
+                    displayApiName = displayApiName,
+                    providerIconUrl = api.getProviderIconUrl(),
+                    isNoneApi = apiName == noneApi.name,
+                    hasProviderSettings = plugin?.openSettings != null,
+                )
             }
         }
 
-        observe(homeViewModel.page) { data ->
-            binding.apply {
-                if (isLayout(TV or EMULATOR)) {
-                    val plugin = APIHolder.getApiFromNameNull(homeViewModel.apiName.value)
-                        ?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
-                    homePreviewSettingsButton.isGone = plugin?.openSettings == null
+        homeViewModel.preview.observe(viewLifecycleOwner) { data ->
+            val previewState = when (data) {
+                is Resource.Loading -> HomePreviewState.Loading
+                is Resource.Success -> {
+                    val (hasMore, items) = data.value
+                    if (items.isEmpty()) HomePreviewState.Empty
+                    else HomePreviewState.Success(items = items, hasMoreItems = hasMore)
                 }
-                
-                when (data) {
-                    is Resource.Success -> {
-                        val d = data.value
-                        (homeMasterRecycler.adapter as? ParentItemAdapter)?.submitList(d.values.map {
-                            it.copy(
-                                list = it.list.copy(list = it.list.list.toMutableList())
-                            )
-                        })
+                is Resource.Failure -> HomePreviewState.Empty
+            }
+            uiState.update { it.copy(previewState = previewState) }
+        }
 
-                        saveHomepageToTV(d)
+        homeViewModel.resumeWatching.observe(viewLifecycleOwner) { list ->
+            uiState.update { it.copy(resumeWatching = list) }
+        }
 
-                        homeLoading.isVisible = false
-                        homeLoadingError.isVisible = false
-                        homeMasterRecycler.isVisible = true
-                        homeLoadingShimmer.stopShimmer()
+        homeViewModel.bookmarks.observe(viewLifecycleOwner) { (_, list) ->
+            uiState.update {
+                it.copy(
+                    bookmarks = list,
+                    bookmarkedUrls = list.map { item -> item.url }.toSet(),
+                )
+            }
+        }
 
-                        //home_loaded?.isVisible = true
-                        if (toggleRandomButton) {
-                            val distinct = d.values
-                                .flatMap { it.list.list }
-                                .distinctBy { it.url }
-                            val hasItems = distinct.isNotEmpty()
-                            val isPhone = isLayout(PHONE)
-                            val randomClickListener = View.OnClickListener {
-                                distinct.randomOrNull()?.let { activity.loadSearchResult(it) }
-                            }
+        homeViewModel.availableWatchStatusTypes.observe(viewLifecycleOwner) { (selected, available) ->
+            uiState.update {
+                it.copy(
+                    selectedWatchTypes = selected,
+                    availableWatchTypes = available,
+                )
+            }
+        }
 
-                            homeRandom.isVisible = isPhone && hasItems
-                            homeRandom.setOnClickListener(randomClickListener)
-                            homeRandomButtonTv.isVisible = !isPhone && hasItems
-                            homeRandomButtonTv.setOnClickListener(randomClickListener)
-                        } else {
-                            homeRandom.isGone = true
-                            homeRandomButtonTv.isGone = true
-                        }
+        homeViewModel.page.observe(viewLifecycleOwner) { data ->
+            val plugin = APIHolder.getApiFromNameNull(homeViewModel.apiName.value)
+                ?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
+
+            when (data) {
+                is Resource.Success -> {
+                    val d = data.value
+                    saveHomepageToTV(d)
+                    val hasItems = d.values.any { it.list.list.isNotEmpty() }
+                    uiState.update {
+                        it.copy(
+                            hasProviderSettings = plugin?.openSettings != null,
+                            showRandomButton = toggleRandomButton && hasItems,
+                            pageState = HomePageState.Success(lists = d.values.toList()),
+                        )
                     }
-                    //Open browser directly, without a menu.
-                    is Resource.Failure -> {
-                        homeLoadingShimmer.stopShimmer()
-                        homeReloadConnectionerror.setOnClickListener(apiChangeClickListener)
-                        homeReloadConnectionOpenInBrowser.setOnClickListener {
-                            val currentApi = currentApiName?.let { getApiFromNameNull(it) }
-                                ?: homeViewModel.apiName.value?.let { getApiFromNameNull(it) }
-                            val mainUrl = currentApi?.mainUrl
-                            if (!mainUrl.isNullOrBlank()) {
-                                context?.openBrowser(mainUrl)
-                            }
-                        }
+                }
 
-                        homeLoading.isVisible = false
-                        homeLoadingError.isVisible = true
-                        homeMasterRecycler.isInvisible = true
-
-                        // Based on https://github.com/recloudstream/cloudstream/pull/1438
-                        val hasNoNetworkConnection = context?.isNetworkAvailable() == false
-                        val isNetworkError = data.isNetworkError
-
-                        // Show the downloads button if we have any sort of network shenanigans
-                        homeReloadConnectionGoToDownloads.isVisible =
-                            hasNoNetworkConnection || isNetworkError
-
-                        // Only hide the open in browser button if we know this is not network shenanigans related to cs3
-                        homeReloadConnectionOpenInBrowser.isGone = hasNoNetworkConnection
-
-                        resultErrorText.text = if (hasNoNetworkConnection) {
-                            getString(R.string.no_internet_connection)
-                        } else {
-                            data.errorString
-                        }
-
-                        homeReloadConnectionGoToDownloads.setOnClickListener {
-                            activity.navigate(R.id.navigation_downloads)
-                        }
-
-                        (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                            submitList(null)
-                            clearState()
-                        }
+                is Resource.Failure -> {
+                    val hasNoNetworkConnection = context?.isNetworkAvailable() == false
+                    val isNetworkError = data.isNetworkError
+                    val errorText = if (hasNoNetworkConnection) {
+                        getString(R.string.no_internet_connection)
+                    } else {
+                        data.errorString
                     }
+                    uiState.update {
+                        it.copy(
+                            hasProviderSettings = plugin?.openSettings != null,
+                            showRandomButton = false,
+                            pageState = HomePageState.Failure(
+                                errorText = errorText,
+                                isNetworkError = isNetworkError,
+                                hasNoNetworkConnection = hasNoNetworkConnection,
+                                canOpenInBrowser = !hasNoNetworkConnection,
+                            ),
+                        )
+                    }
+                }
 
-                    is Resource.Loading -> {
-                        homeLoadingShimmer.startShimmer()
-                        homeLoading.isVisible = true
-                        homeLoadingError.isVisible = false
-                        homeMasterRecycler.isInvisible = true
-                        (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                            submitList(null)
-                            clearState()
-                        }
-                        //home_loaded?.isVisible = false
+                is Resource.Loading -> {
+                    uiState.update {
+                        it.copy(
+                            hasProviderSettings = plugin?.openSettings != null,
+                            showRandomButton = false,
+                            pageState = HomePageState.Loading,
+                        )
                     }
                 }
             }
         }
 
-        observeNullable(homeViewModel.popup) { item ->
+        homeViewModel.popup.observe(viewLifecycleOwner) { item ->
             if (item == null) {
                 bottomSheetDialog?.dismissSafe()
                 bottomSheetDialog = null
-                return@observeNullable
+                return@observe
             }
 
             // don't recreate
             if (bottomSheetDialog != null) {
-                return@observeNullable
+                return@observe
             }
 
             val (items, delete) = item
@@ -957,87 +665,166 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         homeViewModel.reloadStored()
         homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
-        //loadHomePage(false)
-
-        // nice profile pic on homepage
-        //home_profile_picture_holder?.isVisible = false
-        // just in case
-
-        //TODO READD THIS
-        /*for (syncApi in OAuth2Apis) {
-            val login = SyncAPI2.loginInfo()
-            val pic = login?.profilePicture
-            if (home_profile_picture?.setImage(
-                    pic,
-                    errorImageDrawable = errorProfilePic
-                ) == true
-            ) {
-                home_profile_picture_holder?.isVisible = true
-                break
-            }
-        }*/
     }
 
-    private fun updateTvRailFocus() {
-        if (!isLayout(TV or EMULATOR)) return
-        // home_api_holder is glued to the header row's top by the mirror logic in
-        // the scroll listener above. Only target the provider button while the
-        // holder is actually on screen; once the header scrolls off (y < 0) let
-        // the rail fall back to default focus search so RIGHT enters content rows
-        val holder = binding?.homeApiHolder
-        val target =
-            if (holder != null && holder.isVisible && holder.y >= 0f) R.id.home_change_api
-            else View.NO_ID
-        val rail = activity?.findViewById<View>(R.id.nav_rail_view) ?: return
-        rail.nextFocusRightId = target
-        for (focusView in arrayOf(
-            R.id.navigation_downloads,
-            R.id.navigation_home,
-            R.id.navigation_search,
-            R.id.navigation_library,
-            R.id.navigation_settings,
-        )) {
-            rail.findViewById<View>(focusView)?.nextFocusRightId = target
-        }
-    }
-
-    private fun handleTvBackPress(helper: BackPressedCallbackHelper.CallbackHelper) {
-        // Only apply custom behavior on TV interface
-        if (!isLayout(TV)) {
-            helper.runDefault()
-            return
-        }
-        val currentFocus = activity?.currentFocus ?: run {
-            helper.runDefault()
-            return
-        }
-        // isInsideRecycle is true when focus is inside home_master_recycler
-        var parent = currentFocus.parent
-        var isInsideRecycler = false
-        while (parent != null) {
-            if (parent is View && parent.id == R.id.home_master_recycler) {
-                isInsideRecycler = true
-                break
-            }
-            parent = parent.parent
-        }
-        when {
-            // Case 1: Focus is within plugin content -> Move to plugin selector
-            isInsideRecycler -> {
-                binding?.homeMasterRecycler?.scrollToPosition(0)
-                // Defer focus request until after scroll ends
-                binding?.homeChangeApi?.post {
-                    binding?.homeChangeApi?.requestFocus()
+    private fun handleEvent(event: HomeUiEvent) {
+        val anchorView = view ?: return
+        when (event) {
+            HomeUiEvent.SwitchProvider -> {
+                context?.selectHomepage(currentApiName) { api ->
+                    homeViewModel.loadAndCancel(api, forceReload = true, fromUI = true)
                 }
             }
-            // Case 2: Focus is on plugin selector or nearby buttons -> Move to home navigation
-            currentFocus.id == R.id.home_change_api ||
-            currentFocus.id == R.id.home_preview_reload_provider ||
-            currentFocus.id == R.id.home_preview_search_button -> {
-                activity?.findViewById<View>(R.id.navigation_home)?.requestFocus()
+
+            HomeUiEvent.ReloadProvider -> {
+                homeViewModel.loadAndCancel(
+                    homeViewModel.apiName.value ?: noneApi.name,
+                    forceReload = true,
+                    fromUI = true
+                )
+                showToast(R.string.action_reload, Toast.LENGTH_SHORT)
             }
-            // Case 3: Any other location -> Use default back behavior
-            else -> helper.runDefault()
+
+            HomeUiEvent.OpenSearch -> {
+                homeViewModel.queryTextSubmit("")
+            }
+
+            HomeUiEvent.OpenRandom -> {
+                val pageData = (homeViewModel.page.value as? Resource.Success)?.value ?: return
+                val distinct = pageData.values
+                    .flatMap { it.list.list }
+                    .distinctBy { it.url }
+                distinct.randomOrNull()?.let { activity.loadSearchResult(it) }
+            }
+
+            HomeUiEvent.OpenProviderSettings -> {
+                val apiName = homeViewModel.apiName.value
+                val plugin = APIHolder.getApiFromNameNull(apiName)
+                    ?.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
+                val openSettings = plugin?.openSettings ?: return
+                try {
+                    val activityContext = anchorView.context.getActivity() ?: anchorView.context
+                    openSettings.invoke(activityContext)
+                } catch (e: Throwable) {
+                    logError(e)
+                }
+            }
+
+            HomeUiEvent.OpenAccountSelect -> {
+                activity?.showAccountSelectLinear()
+            }
+
+            is HomeUiEvent.PlayHero -> {
+                homeViewModel.click(
+                    LoadClickCallback(START_ACTION_RESUME_LATEST, anchorView, 0, event.item)
+                )
+            }
+
+            is HomeUiEvent.BookmarkHero -> {
+                val act = activity ?: return
+                val id = event.item.getId()
+                act.showBottomDialog(
+                    WatchType.entries.map { act.getString(it.stringRes) }.toList(),
+                    DataStoreHelper.getResultWatchState(id).ordinal,
+                    act.getString(R.string.action_add_to_bookmarks),
+                    showApply = false,
+                    {}
+                ) { selectedIndex ->
+                    val newValue = WatchType.entries[selectedIndex]
+                    ResultViewModel2().updateWatchStatus(newValue, act, event.item) { changed ->
+                        if (changed) {
+                            homeViewModel.reloadStored()
+                        }
+                    }
+                }
+            }
+
+            is HomeUiEvent.InfoHero -> {
+                homeViewModel.click(
+                    LoadClickCallback(0, anchorView, 0, event.item)
+                )
+            }
+
+            is HomeUiEvent.ClickMedia -> {
+                homeViewModel.click(
+                    SearchClickCallback(SEARCH_ACTION_LOAD, anchorView, -1, event.item)
+                )
+            }
+
+            is HomeUiEvent.LongClickMedia -> {
+                val card = event.item
+                if (card is DataStoreHelper.ResumeWatchingResult) {
+                    activity?.showOptionSelectStringRes(
+                        anchorView,
+                        card.posterUrl,
+                        listOf(
+                            R.string.action_open_watching,
+                            R.string.action_remove_watching
+                        ),
+                        listOf(
+                            R.string.action_open_play,
+                            R.string.action_open_watching,
+                            R.string.action_remove_watching
+                        )
+                    ) { (isTv, actionId) ->
+                        when (actionId + if (isTv) 0 else 1) {
+                            0 -> homeViewModel.click(
+                                SearchClickCallback(START_ACTION_RESUME_LATEST, anchorView, -1, card)
+                            )
+                            1 -> homeViewModel.click(
+                                SearchClickCallback(SEARCH_ACTION_LOAD, anchorView, -1, card)
+                            )
+                            2 -> {
+                                DataStoreHelper.removeLastWatched(card.parentId)
+                                homeViewModel.reloadStored()
+                            }
+                        }
+                    }
+                } else {
+                    (activity as? MainActivity)?.loadPopup(card, load = false)
+                }
+            }
+
+            is HomeUiEvent.RemoveResumeWatching -> {
+                val card = event.item
+                if (card is DataStoreHelper.ResumeWatchingResult) {
+                    DataStoreHelper.removeLastWatched(card.parentId)
+                    homeViewModel.reloadStored()
+                }
+            }
+
+            is HomeUiEvent.ToggleWatchType -> {
+                val current = uiState.value.selectedWatchTypes.toMutableSet()
+                if (!current.add(event.watchType)) {
+                    current.remove(event.watchType)
+                }
+                homeViewModel.loadStoredData(current)
+            }
+
+            is HomeUiEvent.ExpandSection -> {
+                homeViewModel.popup(event.section)
+            }
+
+            HomeUiEvent.Retry -> {
+                homeViewModel.loadAndCancel(
+                    homeViewModel.apiName.value ?: noneApi.name,
+                    forceReload = true,
+                    fromUI = true
+                )
+            }
+
+            HomeUiEvent.OpenInBrowser -> {
+                val currentApi = currentApiName?.let { getApiFromNameNull(it) }
+                    ?: homeViewModel.apiName.value?.let { getApiFromNameNull(it) }
+                val mainUrl = currentApi?.mainUrl
+                if (!mainUrl.isNullOrBlank()) {
+                    context?.openBrowser(mainUrl)
+                }
+            }
+
+            HomeUiEvent.GoToDownloads -> {
+                activity.navigate(R.id.navigation_downloads)
+            }
         }
     }
 }

@@ -40,10 +40,12 @@ import androidx.annotation.StyleRes
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.widget.PopupMenu
+import androidx.compose.ui.platform.AbstractComposeView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.content.withStyledAttributes
+import androidx.core.graphics.Insets
 import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
@@ -494,7 +496,22 @@ object UIHelper {
                 }
             }
 
-            WindowInsetsCompat.CONSUMED
+            if (v is AbstractComposeView) {
+                val sysBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+                WindowInsetsCompat.Builder(windowInsets)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars(),
+                        Insets.of(
+                            if (leftCheck) 0 else sysBars.left,
+                            if (padTop) 0 else sysBars.top,
+                            if (rightCheck) 0 else sysBars.right,
+                            if (padBottom) 0 else sysBars.bottom,
+                        )
+                    )
+                    .build()
+            } else {
+                WindowInsetsCompat.CONSUMED
+            }
         }
     }
 

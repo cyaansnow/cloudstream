@@ -550,36 +550,24 @@ class DownloadViewModel : ViewModel() {
         ids: Set<Int>,
         parentIds: Set<Int>
     ) {
-        val builder = AlertDialog.Builder(context)
-        val dialogClickListener =
-            DialogInterface.OnClickListener { _, which ->
-                when (which) {
-                    DialogInterface.BUTTON_POSITIVE -> {
-                        viewModelScope.launchSafe {
-                            deleteFilesAndUpdateSettings(context, ids, this) { successfulIds ->
-                                // We always remove parent because if we are deleting from here
-                                // and we have it as non-empty, it was triggered on
-                                // parent header card
-                                removeItems(successfulIds + parentIds)
-                            }
-                        }
-                    }
-
-                    DialogInterface.BUTTON_NEGATIVE -> {
-                        // Do nothing on cancel
-                    }
-                }
-            }
-
         try {
             val title = if (ids.count() == 1) {
                 R.string.delete_file
             } else R.string.delete_files
-            builder.setTitle(title)
-                .setMessage(message)
-                .setPositiveButton(R.string.delete, dialogClickListener)
-                .setNegativeButton(R.string.cancel, dialogClickListener)
-                .show().setDefaultFocus()
+            com.lagradost.cloudstream3.utils.ComposeUtilityDialogs.showConfirmGlassDialog(
+                context = context,
+                title = context.getString(title),
+                message = message,
+                positiveText = context.getString(R.string.delete),
+                negativeText = context.getString(R.string.cancel),
+                onPositive = {
+                    viewModelScope.launchSafe {
+                        deleteFilesAndUpdateSettings(context, ids, this) { successfulIds ->
+                            removeItems(successfulIds + parentIds)
+                        }
+                    }
+                },
+            )
         } catch (e: Exception) {
             logError(e)
         }

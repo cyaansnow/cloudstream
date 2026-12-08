@@ -34,18 +34,64 @@
             android:layout_height="50dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="0dp">
+            android:paddingHorizontal="12dp">
 
+            <LinearLayout
+                android:id="@+id/home_head_change_api"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="@drawable/home_provider_pill_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:nextFocusRight="@id/home_search">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="@string/home_source"
+                    android:src="@drawable/ic_baseline_extension_24"
+                    app:tint="@color/white" />
+
+                <TextView
+                    android:id="@+id/home_head_change_api_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="4dp"
+                    android:ellipsize="end"
+                    android:maxWidth="160dp"
+                    android:maxLines="1"
+                    android:text="@string/home_source"
+                    android:textColor="@color/white"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_baseline_keyboard_arrow_down_24"
+                    app:tint="@color/white" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/home_head_spacer"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
 
             <androidx.appcompat.widget.SearchView
                 android:id="@+id/home_search"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
                 android:editTextColor="@color/white"
                 android:gravity="center_vertical"
                 android:iconifiedByDefault="true"
+                android:nextFocusLeft="@id/home_head_change_api"
                 android:nextFocusRight="@id/home_head_profile_padding"
                 android:padding="0dp"
                 android:textColor="@color/white"
@@ -161,9 +207,54 @@
         android:id="@+id/alternative_account_padding"
         android:layout_width="match_parent"
         android:layout_height="50dp"
-        android:gravity="end"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="0dp">
+        android:paddingHorizontal="12dp">
+
+        <LinearLayout
+            android:id="@+id/alternate_home_head_change_api"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/home_provider_pill_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="@string/home_source"
+                android:src="@drawable/ic_baseline_extension_24"
+                app:tint="@color/white" />
+
+            <TextView
+                android:id="@+id/alternate_home_head_change_api_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="4dp"
+                android:ellipsize="end"
+                android:maxWidth="160dp"
+                android:maxLines="1"
+                android:text="@string/home_source"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_baseline_keyboard_arrow_down_24"
+                app:tint="@color/white" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
         <LinearLayout
             android:id="@+id/alternate_home_head_profile_padding"

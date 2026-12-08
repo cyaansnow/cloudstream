@@ -20,7 +20,6 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.BottomInputDialogBinding
 import com.lagradost.cloudstream3.databinding.BottomSelectionDialogBinding
 import com.lagradost.cloudstream3.databinding.BottomTextDialogBinding
-import com.lagradost.cloudstream3.databinding.OptionsPopupTvBinding
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -57,42 +56,24 @@ object SingleSelectionHelper {
     ) {
         if (this == null) return
 
-        // This was temporarily removed until better UI is made
-        /*if (isLayout(TV or EMULATOR)) {
-            val binding = OptionsPopupTvBinding.inflate(layoutInflater)
-            val dialog = AlertDialog.Builder(this, R.style.AlertDialogCustom)
-                .setView(binding.root)
-                .create()
-
-            dialog.show()
-
-            binding.listview1.let { listView ->
-                listView.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-                listView.adapter =
-                    ArrayAdapter<String>(this, R.layout.sort_bottom_single_choice_color).apply {
-                        addAll(tvOptions)
-                    }
-
-                listView.setOnItemClickListener { _, _, i, _ ->
-                    callback.invoke(Pair(true, i))
-                    dialog.dismissSafe(this)
-                }
+        if (isLayout(TV or EMULATOR) && tvOptions.isNotEmpty()) {
+            ComposeUtilityDialogs.showTvOptionsGlassDialog(
+                context = this,
+                posterUrl = poster,
+                options = tvOptions,
+            ) { index ->
+                callback.invoke(Pair(true, index))
             }
-
-            binding.imageView.apply {
-                isGone = poster.isNullOrEmpty()
-                loadImage(poster)
+        } else {
+            view?.popupMenuNoIconsAndNoStringRes(options.mapIndexed { index, s ->
+                Pair(
+                    index,
+                    s
+                )
+            }) {
+                callback(Pair(false, this.itemId))
             }
-        } else {*/
-        view?.popupMenuNoIconsAndNoStringRes(options.mapIndexed { index, s ->
-            Pair(
-                index,
-                s
-            )
-        }) {
-            callback(Pair(false, this.itemId))
         }
-        //}
     }
 
     fun Activity?.showDialog(
@@ -231,27 +212,18 @@ object SingleSelectionHelper {
         callback: (List<Int>) -> Unit,
     ) {
         if (this == null) return
-
-        val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
-            LayoutInflater.from(this)
-        )
-        val builder =
-            AlertDialog.Builder(this, R.style.AlertDialogCustom)
-                .setView(binding.root)
-
-        val dialog = builder.create()
-        dialog.show()
-        showDialog(
-            binding,
-            dialog,
-            items,
-            selectedIndex,
-            name,
-            showApply = true,
-            isMultiSelect = true,
-            callback,
-            dismissCallback
-        )
+        ComposeDialogHelper.run {
+            showSelectionDialogOrSheet(
+                items = items,
+                selectedIndices = selectedIndex,
+                title = name,
+                showApply = true,
+                isMultiSelect = true,
+                useCenteredDialog = true,
+                dismissCallback = dismissCallback,
+                callback = callback,
+            )
+        }
     }
 
     fun Activity?.showDialog(
@@ -263,29 +235,18 @@ object SingleSelectionHelper {
         callback: (Int) -> Unit,
     ) {
         if (this == null) return
-
-        val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
-            LayoutInflater.from(this)
-        )
-        val builder =
-            AlertDialog.Builder(this, R.style.AlertDialogCustom)
-                .setView(binding.root)
-
-        val dialog = builder.create()
-        dialog.show()
-
-
-        showDialog(
-            binding,
-            dialog,
-            items,
-            listOf(selectedIndex),
-            name,
-            showApply,
-            false,
-            { if (it.isNotEmpty()) callback.invoke(it.first()) },
-            dismissCallback
-        )
+        ComposeDialogHelper.run {
+            showSelectionDialogOrSheet(
+                items = items,
+                selectedIndices = if (selectedIndex >= 0) listOf(selectedIndex) else emptyList(),
+                title = name,
+                showApply = showApply,
+                isMultiSelect = false,
+                useCenteredDialog = true,
+                dismissCallback = dismissCallback,
+                callback = { if (it.isNotEmpty()) callback.invoke(it.first()) },
+            )
+        }
     }
 
     /** Only for a low amount of items */
@@ -298,27 +259,18 @@ object SingleSelectionHelper {
         callback: (Int) -> Unit,
     ) {
         if (this == null) return
-
-        val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
-            LayoutInflater.from(this)
-        )
-
-        val builder =
-            BottomSheetDialog(this)
-        builder.setContentView(binding.root)
-
-        builder.show()
-        showDialog(
-            binding,
-            builder,
-            items,
-            listOf(selectedIndex),
-            name,
-            showApply,
-            false,
-            { if (it.isNotEmpty()) callback.invoke(it.first()) },
-            dismissCallback
-        )
+        ComposeDialogHelper.run {
+            showSelectionDialogOrSheet(
+                items = items,
+                selectedIndices = if (selectedIndex >= 0) listOf(selectedIndex) else emptyList(),
+                title = name,
+                showApply = showApply,
+                isMultiSelect = false,
+                useCenteredDialog = false,
+                dismissCallback = dismissCallback,
+                callback = { if (it.isNotEmpty()) callback.invoke(it.first()) },
+            )
+        }
     }
 
     fun Activity.showBottomDialogInstant(
@@ -326,30 +278,20 @@ object SingleSelectionHelper {
         name: String,
         dismissCallback: () -> Unit,
         callback: (Int) -> Unit,
-    ): BottomSheetDialog {
-        val builder =
-            BottomSheetDialog(this)
-
-        val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
-            LayoutInflater.from(this)
-        )
-
-        //builder.setContentView(R.layout.bottom_selection_dialog_direct)
-        builder.setContentView(binding.root)
-        builder.show()
-        showDialog(
-            binding,
-            builder,
-            items,
-            emptyList(),
-            name,
-            showApply = false,
-            isMultiSelect = false,
-            callback = { if (it.isNotEmpty()) callback.invoke(it.first()) },
-            dismissCallback = dismissCallback,
-            itemLayout = R.layout.sort_bottom_single_choice_no_checkmark
-        )
-        return builder
+    ): Dialog {
+        return ComposeDialogHelper.run {
+            showSelectionDialogOrSheet(
+                items = items,
+                selectedIndices = emptyList(),
+                title = name,
+                showApply = false,
+                isMultiSelect = false,
+                useCenteredDialog = false,
+                showCheckmark = false,
+                dismissCallback = dismissCallback,
+                callback = { if (it.isNotEmpty()) callback.invoke(it.first()) },
+            )
+        }
     }
 
     fun Activity.showNginxTextInputDialog(
@@ -359,24 +301,15 @@ object SingleSelectionHelper {
         dismissCallback: () -> Unit,
         callback: (String) -> Unit,
     ) {
-        val builder = BottomSheetDialog(this)
-
-        val binding: BottomInputDialogBinding = BottomInputDialogBinding.inflate(
-            LayoutInflater.from(this)
-        )
-
-        builder.setContentView(binding.root)
-
-        builder.show()
-        showInputDialog(
-            binding,
-            builder,
-            value,
-            name,
-            textInputType,  // type is a uri
-            callback,
-            dismissCallback
-        )
+        ComposeDialogHelper.run {
+            showTextInputSheet(
+                title = name,
+                initialValue = value,
+                textInputType = textInputType,
+                dismissCallback = dismissCallback,
+                callback = callback,
+            )
+        }
     }
 
     fun Activity.showBottomDialogText(
@@ -384,18 +317,12 @@ object SingleSelectionHelper {
         text: Spanned,
         dismissCallback: () -> Unit
     ) {
-        val binding = BottomTextDialogBinding.inflate(layoutInflater)
-        val dialog = BottomSheetDialog(this)
-
-        dialog.setContentView(binding.root)
-
-        binding.dialogTitle.text = title
-        binding.dialogText.text = text
-
-        dialog.setOnDismissListener {
-            dismissCallback.invoke()
+        ComposeDialogHelper.run {
+            showTextSheet(
+                title = title,
+                text = text,
+                dismissCallback = dismissCallback,
+            )
         }
-
-        dialog.show()
     }
 }

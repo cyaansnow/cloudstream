@@ -104,6 +104,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      *  Controls whether hardware volume-key overrides are active (phones/emulators only). */
     var isFullScreen: Boolean = false
 
+    var onVolumeHudChanged: ((Int?) -> Unit)? = null
+    var onBrightnessHudChanged: ((Int?) -> Unit)? = null
+
     /** Volume state */
     var currentRequestedVolume: Float = 0.0f
     var isVolumeLocked: Boolean = false
@@ -237,8 +240,15 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 brightnessOverlay?.let {
                     (it.parent as? ViewGroup)?.removeView(it)
                 }
-                brightnessOverlay = LayoutInflater.from(context)
-                    .inflate(R.layout.extra_brightness_overlay, contentFrame, false)
+                brightnessOverlay = View(context).apply {
+                    id = R.id.extra_brightness_overlay
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(android.graphics.Color.WHITE)
+                    alpha = 0f
+                }
                 contentFrame.addView(brightnessOverlay)
             }
         }
@@ -413,6 +423,16 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         val iconIdx = (next * volumeIcons.lastIndex).roundToInt().coerceIn(0, volumeIcons.lastIndex)
         icon.setImageResource(volumeIcons[iconIdx])
 
+        onVolumeHudChanged?.let { callback ->
+            callback.invoke((next * 100f).roundToInt())
+            leftHolder.isGone = true
+            progressBarLeftHideRunnable?.let { leftHolder.removeCallbacks(it) }
+            progressBarLeftHideRunnable = Runnable {
+                callback.invoke(null)
+            }
+            leftHolder.postDelayed(progressBarLeftHideRunnable, 1500)
+            return
+        }
         if (!leftHolder.isVisible || leftHolder.alpha < 1f) {
             leftHolder.animate().cancel(); leftHolder.alpha = 1f; leftHolder.isVisible = true
         }
@@ -525,6 +545,16 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             brightnessIcons[min(brightnessIcons.lastIndex, max(0, round(next * brightnessIcons.lastIndex).toInt()))]
         )
 
+        onBrightnessHudChanged?.let { callback ->
+            callback.invoke((next * 100f).roundToInt())
+            rightHolder.isGone = true
+            progressBarRightHideRunnable?.let { rightHolder.removeCallbacks(it) }
+            progressBarRightHideRunnable = Runnable {
+                callback.invoke(null)
+            }
+            rightHolder.postDelayed(progressBarRightHideRunnable, 1500)
+            return
+        }
         if (!rightHolder.isVisible || rightHolder.alpha < 1f) {
             rightHolder.animate().cancel(); rightHolder.alpha = 1f; rightHolder.isVisible = true
         }

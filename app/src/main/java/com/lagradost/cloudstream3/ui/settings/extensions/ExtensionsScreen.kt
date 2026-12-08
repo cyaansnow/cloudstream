@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
@@ -46,6 +47,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -75,6 +77,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.Clipboard
@@ -124,9 +127,10 @@ import com.lagradost.cloudstream4.compose.TV
 import com.lagradost.cloudstream4.compose.WhiteButton
 import com.lagradost.cloudstream4.compose.WhiteFilterChip
 import com.lagradost.cloudstream4.compose.WhiteIconButton
-import com.lagradost.cloudstream4.compose.focusOutline
+import com.lagradost.cloudstream4.compose.components.glassSurface
 import com.lagradost.cloudstream4.compose.isLayout
 import com.lagradost.cloudstream4.compose.rounded
+import com.lagradost.cloudstream4.compose.tvFocus
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.no_results_found
 import com.lagradost.cloudstream4.getPlainText
@@ -137,6 +141,7 @@ import com.lagradost.cloudstream4.state.ObserveEffect
 import com.lagradost.cloudstream4.state.SearchableData
 import com.lagradost.cloudstream4.state.SortByName
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.viewmodels.AddRepositoryDialog
 import com.lagradost.cloudstream4.viewmodels.DerivedRepositoryState
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction
@@ -282,6 +287,7 @@ object ExtensionsScreen : Screen {
         com.mihon.material.Scaffold(
             // TODO @WindowInsets remove this when we have converted everything to compose
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = CloudStreamTheme.colors.background,
             topBar = {
                 AppBar(
                     modifier = Modifier
@@ -361,9 +367,12 @@ object ExtensionsScreen : Screen {
             }
         }
 
-        DropdownMenu(expanded = extraDialog, onDismissRequest = {
-            extraDialog = false
-        }, shape = RoundedShape()) {
+        DropdownMenu(
+            expanded = extraDialog,
+            onDismissRequest = { extraDialog = false },
+            shape = CloudStreamTheme.shapes.button,
+            containerColor = CloudStreamTheme.colors.surfaceContainer,
+        ) {
             DropdownMenuItem(text = {
                 Text(text = stringResource(R.string.add_repository))
             }, onClick = {
@@ -641,6 +650,9 @@ object ExtensionsScreen : Screen {
                 items(items = state.plugins.sorted, key = { uuid -> uuid }) { uuid ->
                     val plugin = state.plugins[uuid]!!
                     val isHighlighted = uuid == highLight
+                    val isTv = CloudStreamTheme.isTv
+                    val spacing = CloudStreamTheme.spacing
+                    val cardShape = CloudStreamTheme.shapes.card
                     CompositionLocalProvider(
                         LocalPreferenceHighlighted provides isHighlighted,
                     ) {
@@ -649,7 +661,12 @@ object ExtensionsScreen : Screen {
                             onAction = onAction,
                             modifier = Modifier
                                 .animateItem()
-                                .graphicsLayer { alpha = itemAlpha.value },
+                                .graphicsLayer { alpha = itemAlpha.value }
+                                .padding(
+                                    horizontal = spacing.screenHorizontal(isTv),
+                                    vertical = spacing.xxs,
+                                )
+                                .glassSurface(shape = cardShape),
                             onClick = if (state.pluginFilter.repository != null) {
                                 null
                             } else {
@@ -727,9 +744,19 @@ object ExtensionsScreen : Screen {
                         val scope = rememberCoroutineScope()
                         val clipboard = LocalClipboard.current
                         val minHeight = LocalPreferenceMinHeight.current
+                        val isTv = CloudStreamTheme.isTv
+                        val colors = CloudStreamTheme.colors
+                        val spacing = CloudStreamTheme.spacing
+                        val cardShape = CloudStreamTheme.shapes.card
                         Row(
                             modifier = Modifier
-                                .focusOutline()
+                                .fillMaxWidth()
+                                .padding(horizontal = spacing.screenHorizontal(isTv))
+                                .tvFocus(
+                                    shape = cardShape,
+                                    focusedScale = if (isTv) 1.02f else 1.0f,
+                                )
+                                .glassSurface(shape = cardShape)
                                 .sizeIn(minHeight = minHeight)
                                 .combinedClickable(onClick = {
                                     scope.launch {
@@ -738,20 +765,20 @@ object ExtensionsScreen : Screen {
                                             onAction = onAction
                                         )
                                     }
-                                })
-                                .fillMaxWidth(),
+                                }),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.add_24px),
-                                tint = MaterialTheme.colorScheme.onBackground,
+                                tint = colors.onBackground,
                                 contentDescription = stringResource(R.string.add_repository)
                             )
-                            Spacer(modifier = Modifier.width(MaterialTheme.padding.medium))
+                            Spacer(modifier = Modifier.width(spacing.sm))
                             Text(
                                 text = stringResource(R.string.add_repository),
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onBackground,
                             )
                         }
                     }
@@ -765,6 +792,9 @@ object ExtensionsScreen : Screen {
                     val repository = state.repositories[uuid]!!
                     val isHighlighted = uuid == highLight
                     val derivedState = state.plugins.state.repositories[uuid]
+                    val isTv = CloudStreamTheme.isTv
+                    val spacing = CloudStreamTheme.spacing
+                    val cardShape = CloudStreamTheme.shapes.card
 
                     CompositionLocalProvider(
                         LocalPreferenceHighlighted provides isHighlighted,
@@ -776,6 +806,11 @@ object ExtensionsScreen : Screen {
                             modifier = Modifier
                                 .animateItem()
                                 .graphicsLayer { alpha = itemAlpha.value }
+                                .padding(
+                                    horizontal = spacing.screenHorizontal(isTv),
+                                    vertical = spacing.xxs,
+                                )
+                                .glassSurface(shape = cardShape)
                         )
                     }
                 }
@@ -790,14 +825,16 @@ object ExtensionsScreen : Screen {
         onAction: (ExtensionsAction) -> Unit,
     ) {
         val defaultFocusRequester = remember { FocusRequester() }
+        val isTv = CloudStreamTheme.isTv
+        val spacing = CloudStreamTheme.spacing
 
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusGroup()
                 .focusRestorer(defaultFocusRequester),
-            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-            contentPadding = PaddingValues(horizontal = MaterialTheme.padding.small)
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            contentPadding = PaddingValues(horizontal = spacing.screenHorizontal(isTv))
         ) {
             var first = true
             for ((text, types) in contentTypes) {
@@ -952,8 +989,12 @@ object ExtensionsScreen : Screen {
                 }
             }
 
+            val dialogShape = CloudStreamTheme.shapes.dialog
+            val colors = CloudStreamTheme.colors
             AlertDialog(
-                containerColor = MaterialTheme.colorScheme.background,
+                shape = dialogShape,
+                containerColor = colors.background,
+                modifier = Modifier.border(1.dp, colors.border, dialogShape),
                 onDismissRequest = {
                     extendedDialog = false
                 },
@@ -1363,8 +1404,13 @@ object ExtensionsScreen : Screen {
         }
         val finished = dialog.progress >= dialog.total
 
+        val dialogShape = CloudStreamTheme.shapes.dialog
+        val colors = CloudStreamTheme.colors
+
         AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+            shape = dialogShape,
+            containerColor = colors.background,
+            modifier = Modifier.border(1.dp, colors.border, dialogShape),
             onDismissRequest = {
                 onAction(CancelPluginsUpdate)
             },
@@ -1416,9 +1462,13 @@ object ExtensionsScreen : Screen {
         }
 
         val nextFocusRequester = remember { FocusRequester() }
+        val dialogShape = CloudStreamTheme.shapes.dialog
+        val colors = CloudStreamTheme.colors
 
         AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+            shape = dialogShape,
+            containerColor = colors.background,
+            modifier = Modifier.border(1.dp, colors.border, dialogShape),
             onDismissRequest = {
                 onAction(SetRepositoryDialog(null))
             },
@@ -1613,76 +1663,87 @@ object ExtensionsScreen : Screen {
         state: ExtensionsState,
         onAction: (ExtensionsAction) -> Unit
     ) {
+        val isTv = CloudStreamTheme.isTv
+        val colors = CloudStreamTheme.colors
+        val spacing = CloudStreamTheme.spacing
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .glassSurface(shape = RectangleShape, alpha = 0.88f)
                 .clickable(
                     enabled = isLayout(PHONE),
                     onClick = {
                         openInstalledPlugins()
                     })
-                .padding(MaterialTheme.padding.small)
         ) {
-            Text(stringResource(R.string.extensions))
-            Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
-            val shape = RoundedCornerShape(3.dp)
-            val size = 10.dp
-            Row(modifier = Modifier.clip(shape)) {
-                Box(
-                    modifier = Modifier
-                        .height(size)
-                        .background(color = MaterialTheme.colorScheme.onBackground)
-                        .weight(
-                            maxOf(
-                                state.plugins.state.downloadedAndEnabled.toFloat(),
-                                0.001f
-                            )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .height(size)
-                        .background(color = MaterialTheme.colorScheme.primary)
-                        .weight(
-                            maxOf(
-                                state.plugins.state.downloadedAndDisabled.toFloat(),
-                                0.001f
-                            )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .height(size)
-                        .background(color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        .weight(maxOf(state.plugins.state.notDownloaded.toFloat(), 0.02f))
-                )
-            }
-            Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(
-                    MaterialTheme.padding.extraSmall
-                )
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.screenHorizontal(isTv), vertical = spacing.sm)
             ) {
-                DownloadBox(
-                    text = stringResource(
-                        R.string.plugins_downloaded,
-                        state.plugins.state.downloadedAndEnabled
-                    ), color = MaterialTheme.colorScheme.onBackground
+                Text(
+                    text = stringResource(R.string.extensions),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onBackground,
                 )
-                DownloadBox(
-                    text = stringResource(
-                        R.string.plugins_disabled,
-                        state.plugins.state.downloadedAndDisabled
-                    ), color = MaterialTheme.colorScheme.primary
-                )
-                DownloadBox(
-                    text = stringResource(
-                        R.string.plugins_not_downloaded,
-                        state.plugins.state.notDownloaded
-                    ), color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+                val shape = CloudStreamTheme.shapes.pill
+                val size = 8.dp
+                Row(modifier = Modifier.clip(shape)) {
+                    Box(
+                        modifier = Modifier
+                            .height(size)
+                            .background(color = colors.onBackground)
+                            .weight(
+                                maxOf(
+                                    state.plugins.state.downloadedAndEnabled.toFloat(),
+                                    0.001f
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(size)
+                            .background(color = colors.primary)
+                            .weight(
+                                maxOf(
+                                    state.plugins.state.downloadedAndDisabled.toFloat(),
+                                    0.001f
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(size)
+                            .background(color = colors.onSurfaceVariant)
+                            .weight(maxOf(state.plugins.state.notDownloaded.toFloat(), 0.02f))
+                    )
+                }
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                ) {
+                    DownloadBox(
+                        text = stringResource(
+                            R.string.plugins_downloaded,
+                            state.plugins.state.downloadedAndEnabled
+                        ), color = colors.onBackground
+                    )
+                    DownloadBox(
+                        text = stringResource(
+                            R.string.plugins_disabled,
+                            state.plugins.state.downloadedAndDisabled
+                        ), color = colors.primary
+                    )
+                    DownloadBox(
+                        text = stringResource(
+                            R.string.plugins_not_downloaded,
+                            state.plugins.state.notDownloaded
+                        ), color = colors.onSurfaceVariant
+                    )
+                }
             }
         }
     }

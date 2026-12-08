@@ -10,6 +10,7 @@ import androidx.compose.ui.focus.FocusRequester.Companion.FocusRequesterFactory.
 import androidx.compose.ui.focus.FocusRequester.Companion.FocusRequesterFactory.component2
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.mihon.material.AppBar
 import com.mihon.material.Scaffold
 
@@ -25,6 +26,7 @@ fun PreferenceScaffold(
     Scaffold(
         // TODO @WindowInsets remove this when we have converted everything to compose
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = CloudStreamTheme.colors.background,
         topBar = {
             AppBar(
                 modifier = Modifier.focusRequester(top).focusProperties {

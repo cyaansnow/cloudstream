@@ -40,17 +40,19 @@ object BatteryOptimizationChecker {
     fun Context.showBatteryOptimizationDialog() {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
         try {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.battery_dialog_title)
-                .setIcon(R.drawable.ic_battery)
-                .setMessage(R.string.battery_dialog_message)
-                .setPositiveButton(R.string.ok) { _, _ -> showRequestIgnoreBatteryOptDialog() }
-                .setNegativeButton(R.string.cancel) { _, _ ->
+            ComposeUtilityDialogs.showConfirmGlassDialog(
+                context = this,
+                title = getString(R.string.battery_dialog_title),
+                message = getString(R.string.battery_dialog_message),
+                positiveText = getString(R.string.ok),
+                negativeText = getString(R.string.cancel),
+                onPositive = { showRequestIgnoreBatteryOptDialog() },
+                onNegative = {
                     settingsManager.edit {
                         putBoolean(getString(R.string.battery_optimisation_key), false)
                     }
-                }
-                .show()
+                },
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "Error showing battery optimization dialog", t)
         }

@@ -79,7 +79,7 @@ import com.lagradost.cloudstream3.CommonActivity.updateTheme
 import com.lagradost.cloudstream3.actions.temp.fcast.FcastManager
 import com.lagradost.cloudstream3.databinding.ActivityMainBinding
 import com.lagradost.cloudstream3.databinding.ActivityMainTvBinding
-import com.lagradost.cloudstream3.databinding.BottomResultviewPreviewBinding
+import com.lagradost.cloudstream3.utils.ComposeDialogHelper
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -179,6 +179,15 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.setTextHtml
 import com.lagradost.cloudstream3.utils.txt
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.lagradost.cloudstream3.ui.navigation.FloatingBottomNavBar
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.safefile.SafeFile
@@ -197,6 +206,10 @@ import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
+    private var floatingNavVisible by mutableStateOf(false)
+    private var floatingNavSelectedId by mutableIntStateOf(R.id.navigation_home)
+    private var floatingNavLibraryIcon by mutableStateOf<Int?>(null)
+
     companion object {
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -351,8 +364,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             }
                         // Use both navigation views to support both layouts.
                         // It might be better to use the QuickSearch.
-                        activity?.findViewById<BottomNavigationView>(R.id.nav_view)?.selectedItemId =
-                            R.id.navigation_search
+                        (activity?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                            ?.navController
+                            ?.let { controller ->
+                                (activity as? MainActivity)?.onNavDestinationIdSelected(
+                                    R.id.navigation_search,
+                                    controller,
+                                )
+                            }
                         activity?.findViewById<NavigationRailView>(R.id.nav_rail_view)?.selectedItemId =
                             R.id.navigation_search
                     } else if (safeURI(str)?.scheme == APP_STRING_PLAYER) {
@@ -557,8 +576,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }*/
 
         binding?.apply {
+            val showFloatingNav = isNavVisible && !isLandscape() && !isLayout(TV or EMULATOR)
+            floatingNavVisible = showFloatingNav
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.isVisible = isNavVisible && !isLandscape()
+            navView.isVisible = false
+            (castMiniControllerHolder.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+                val targetMargin = if (showFloatingNav) 88.toPx else 0
+                if (params.bottomMargin != targetMargin) {
+                    params.bottomMargin = targetMargin
+                    castMiniControllerHolder.layoutParams = params
+                }
+            }
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
@@ -581,6 +609,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ) -> {
                     navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
                     navView.menu.findItem(R.id.navigation_downloads).isChecked = true
+                    floatingNavSelectedId = R.id.navigation_downloads
                 }
 
                 in listOf(
@@ -599,6 +628,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ) -> {
                     navRailView.menu.findItem(R.id.navigation_settings).isChecked = true
                     navView.menu.findItem(R.id.navigation_settings).isChecked = true
+                    floatingNavSelectedId = R.id.navigation_settings
+                }
+
+                in listOf(
+                    R.id.navigation_home,
+                    R.id.navigation_search,
+                    R.id.navigation_library,
+                ) -> {
+                    floatingNavSelectedId = destination.id
                 }
             }
         }
@@ -692,14 +730,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             return
         }
 
-        val dialogView = layoutInflater.inflate(R.layout.confirm_exit_dialog, null)
-        val dontShowAgainCheck: CheckBox = dialogView.findViewById(R.id.checkboxDontShowAgain)
-        val builder: AlertDialog.Builder = AlertDialog.Builder(this)
-        builder.setView(dialogView)
-            .setTitle(R.string.confirm_exit_dialog)
-            .setNegativeButton(R.string.no) { _, _ -> /*NO-OP*/ }
-            .setPositiveButton(R.string.yes) { _, _ ->
-                if (dontShowAgainCheck.isChecked) {
+        ComposeDialogHelper.run {
+            showConfirmExitComposeDialog { dontShowAgain ->
+                if (dontShowAgain) {
                     settingsManager.edit(commit = true) {
                         putInt(getString(R.string.confirm_exit_key), 1)
                     }
@@ -708,8 +741,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 // may keep playing after closing the app.
                 if (isLayout(TV)) exitProcess(0) else finish()
             }
-
-        builder.show().setDefaultFocus()
+        }
     }
 
     override fun onDestroy() {
@@ -748,13 +780,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         hierarchy.any { it.id == destId }
 
     private var lastNavTime = 0L
-    private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
+    private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean =
+        onNavDestinationIdSelected(
+            destinationId = item.itemId,
+            navController = navController,
+            isSecondary = (item.order and Menu.CATEGORY_SECONDARY) != 0,
+        )
+
+    private fun onNavDestinationIdSelected(
+        @IdRes destinationId: Int,
+        navController: NavController,
+        isSecondary: Boolean = false,
+    ): Boolean {
         val currentTime = System.currentTimeMillis()
         // safeDebounce: Check if a previous tap happened within the last 400ms
         if (currentTime - lastNavTime < 400) return false
         lastNavTime = currentTime
-
-        val destinationId = item.itemId
 
         // Check if we are already at the selected destination
         if (navController.currentDestination?.id == destinationId) return false
@@ -793,7 +834,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             .setExitAnim(R.anim.exit_anim)
             .setPopEnterAnim(R.anim.pop_enter)
             .setPopExitAnim(R.anim.pop_exit)
-        if (item.order and Menu.CATEGORY_SECONDARY == 0) {
+        if (!isSecondary) {
             builder.setPopUpTo(
                 navController.graph.findStartDestination().id,
                 inclusive = false,
@@ -806,6 +847,54 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         } catch (e: IllegalArgumentException) {
             Log.e("NavigationError", "Failed to navigate: ${e.message}")
             false
+        }
+    }
+
+    private fun handleNavLongPress(@IdRes destinationId: Int): Boolean {
+        return when (destinationId) {
+            R.id.navigation_home -> {
+                val recycler = binding?.root?.findViewById<RecyclerView?>(R.id.home_master_recycler)
+                recycler?.smoothScrollToPosition(0)
+                recycler != null
+            }
+
+            R.id.navigation_library -> {
+                val viewPager = binding?.root?.findViewById<ViewPager2?>(R.id.viewpager)
+                    ?: return false
+                try {
+                    val children = (viewPager[0] as? RecyclerView)?.children ?: return false
+                    for (child in children) {
+                        child.findViewById<RecyclerView?>(R.id.page_recyclerview)
+                            ?.smoothScrollToPosition(0)
+                    }
+                } catch (_: IndexOutOfBoundsException) {
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+                true
+            }
+
+            R.id.navigation_search -> {
+                for (recyclerId in arrayOf(
+                    R.id.search_master_recycler,
+                    R.id.search_autofit_results,
+                    R.id.search_history_recycler
+                )) {
+                    val recycler = binding?.root?.findViewById<RecyclerView?>(recyclerId)
+                        ?: return false
+                    recycler.smoothScrollToPosition(0)
+                }
+                true
+            }
+
+            R.id.navigation_downloads -> {
+                val recycler: RecyclerView? = binding?.root?.findViewById(R.id.download_list)
+                    ?: binding?.root?.findViewById(R.id.download_child_list)
+                recycler?.smoothScrollToPosition(0)
+                recycler != null
+            }
+
+            else -> false
         }
     }
 
@@ -864,46 +953,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         lastPopupJob?.cancel()
         lastPopupJob = null
         bottomPreviewPopup = null
-        bottomPreviewBinding = null
+        previewPopupState.value = ComposeDialogHelper.PreviewPopupState()
     }
 
     private var bottomPreviewPopup: Dialog? = null
-    private var bottomPreviewBinding: BottomResultviewPreviewBinding? = null
-    private fun showPreviewPopupDialog(): BottomResultviewPreviewBinding {
-        val ret = (bottomPreviewBinding ?: run {
-
-            val builder: Dialog
-            val layout: Int
-
-            if (isLayout(PHONE)) {
-                builder =
-                    BottomSheetDialog(this)
-                layout = R.layout.bottom_resultview_preview
-            } else {
-                builder =
-                    Dialog(this, R.style.DialogHalfFullscreen)
-                layout = R.layout.bottom_resultview_preview_tv
-                // No way to do this in styles :(
-                builder.window?.setGravity(Gravity.CENTER_VERTICAL or Gravity.END)
-            }
-
-            val root = layoutInflater.inflate(layout, null, false)
-            val binding = BottomResultviewPreviewBinding.bind(root)
-
-            bottomPreviewBinding = binding
-            builder.setContentView(root)
-            builder.setOnDismissListener {
-                bottomPreviewPopup = null
-                bottomPreviewBinding = null
-                viewModel.clear()
-            }
-            builder.setCanceledOnTouchOutside(true)
-            builder.show()
-            bottomPreviewPopup = builder
-            binding
-        })
-
-        return ret
+    private val previewPopupState = mutableStateOf(ComposeDialogHelper.PreviewPopupState())
+    private fun ensurePreviewPopupDialog() {
+        if (bottomPreviewPopup != null) return
+        bottomPreviewPopup = ComposeDialogHelper.run {
+            showPreviewPopupComposeDialog(
+                state = previewPopupState,
+                onDismiss = {
+                    bottomPreviewPopup = null
+                    viewModel.clear()
+                },
+            )
+        }
     }
 
     var binding: ActivityMainBinding? = null
@@ -1303,7 +1368,25 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             composeView.apply {
                 setContent {
                     CloudStreamThemeAppSettings {
-                        MainActivityScreen.Content()
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            MainActivityScreen.Content()
+                            FloatingBottomNavBar(
+                                visible = floatingNavVisible,
+                                selectedId = floatingNavSelectedId,
+                                customLibraryIconRes = floatingNavLibraryIcon,
+                                onSelect = { destId ->
+                                    val navHost =
+                                        supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                                    navHost?.navController?.let { controller ->
+                                        onNavDestinationIdSelected(destId, controller)
+                                    }
+                                },
+                                onLongPress = { destId ->
+                                    handleNavLongPress(destId)
+                                },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
                     }
                 }
             }
@@ -1423,26 +1506,29 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         fun setUserData(status: Resource<SyncAPI.AbstractSyncStatus>?) {
             if (isLocalList) return
-            bottomPreviewBinding?.apply {
-                when (status) {
-                    is Resource.Success -> {
-                        resultviewPreviewBookmark.isEnabled = true
-                        resultviewPreviewBookmark.setText(status.value.status.stringRes)
-                        resultviewPreviewBookmark.setIconResource(status.value.status.iconRes)
-                    }
+            when (status) {
+                is Resource.Success -> {
+                    previewPopupState.value = previewPopupState.value.copy(
+                        bookmarkEnabled = true,
+                        bookmarkLabel = getString(status.value.status.stringRes),
+                        bookmarkIconRes = status.value.status.iconRes,
+                    )
+                }
 
-                    is Resource.Failure -> {
-                        resultviewPreviewBookmark.isEnabled = false
-                        resultviewPreviewBookmark.setIconResource(R.drawable.ic_baseline_bookmark_border_24)
-                        resultviewPreviewBookmark.text = status.errorString
-                    }
+                is Resource.Failure -> {
+                    previewPopupState.value = previewPopupState.value.copy(
+                        bookmarkEnabled = false,
+                        bookmarkIconRes = R.drawable.ic_baseline_bookmark_border_24,
+                        bookmarkLabel = status.errorString,
+                    )
+                }
 
-                    else -> {
-                        resultviewPreviewBookmark.isEnabled = false
-                        resultviewPreviewBookmark.showProgress()
-                        //resultviewPreviewBookmark.setIconResource(R.drawable.ic_baseline_bookmark_border_24)
-                        //resultviewPreviewBookmark.setText(R.string.loading)
-                    }
+                else -> {
+                    previewPopupState.value = previewPopupState.value.copy(
+                        bookmarkEnabled = false,
+                        bookmarkIconRes = R.drawable.ic_baseline_bookmark_border_24,
+                        bookmarkLabel = getString(R.string.loading),
+                    )
                 }
             }
         }
@@ -1450,47 +1536,43 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         fun setWatchStatus(state: WatchType?) {
             if (!isLocalList || state == null) return
 
-            bottomPreviewBinding?.resultviewPreviewBookmark?.apply {
-                setIconResource(state.iconRes)
-                setText(state.stringRes)
-            }
+            previewPopupState.value = previewPopupState.value.copy(
+                bookmarkEnabled = true,
+                bookmarkIconRes = state.iconRes,
+                bookmarkLabel = getString(state.stringRes),
+            )
         }
 
         fun setSubscribeStatus(state: Boolean?) {
-            bottomPreviewBinding?.resultviewPreviewSubscribe?.apply {
-                if (state != null) {
-                    val drawable = if (state) {
-                        R.drawable.ic_baseline_notifications_active_24
-                    } else {
-                        R.drawable.baseline_notifications_none_24
-                    }
-                    setImageResource(drawable)
-                }
-                isVisible = state != null
-
-                setOnClickListener {
-                    viewModel.toggleSubscriptionStatus(context) { newStatus: Boolean? ->
+            previewPopupState.value = previewPopupState.value.copy(
+                isSubscribed = state,
+                onSubscribeClick = {
+                    viewModel.toggleSubscriptionStatus(this@MainActivity) { newStatus: Boolean? ->
                         if (newStatus == null) return@toggleSubscriptionStatus
 
                         val message = if (newStatus) {
-                            // Kinda icky to have this here, but it works.
-                            SubscriptionWorkManager.enqueuePeriodicWork(context)
+                            SubscriptionWorkManager.enqueuePeriodicWork(this@MainActivity)
                             R.string.subscription_new
                         } else {
                             R.string.subscription_deleted
                         }
 
                         val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                            ?: txt(R.string.no_data).asStringNull(context) ?: ""
+                            ?: txt(R.string.no_data).asStringNull(this@MainActivity) ?: ""
                         showToast(txt(message, name), Toast.LENGTH_SHORT)
                     }
-                }
-            }
+                },
+            )
         }
 
         observe(viewModel.watchStatus, ::setWatchStatus)
         observe(syncViewModel.userData, ::setUserData)
         observeNullable(viewModel.subscribeStatus, ::setSubscribeStatus)
+        observeNullable(viewModel.favoriteStatus) { isFavorite ->
+            previewPopupState.value = previewPopupState.value.copy(
+                isFavorite = isFavorite,
+            )
+        }
 
         observeNullable(viewModel.page) { resource ->
             if (resource == null) {
@@ -1505,46 +1587,28 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
 
                 is Resource.Loading -> {
-                    showPreviewPopupDialog().apply {
-                        resultviewPreviewLoading.isVisible = true
-                        resultviewPreviewResult.isVisible = false
-                        resultviewPreviewLoadingShimmer.startShimmer()
-                    }
+                    previewPopupState.value = ComposeDialogHelper.PreviewPopupState(isLoading = true)
+                    ensurePreviewPopupDialog()
                 }
 
                 is Resource.Success -> {
                     val d = resource.value
-                    showPreviewPopupDialog().apply {
-                        resultviewPreviewLoading.isVisible = false
-                        resultviewPreviewResult.isVisible = true
-                        resultviewPreviewLoadingShimmer.stopShimmer()
-
-                        resultviewPreviewTitle.text = d.title
-
-                        resultviewPreviewMetaType.setText(d.typeText)
-                        resultviewPreviewMetaYear.setText(d.yearText)
-                        resultviewPreviewMetaDuration.setText(d.durationText)
-                        resultviewPreviewMetaRating.setText(d.ratingText)
-
-                        resultviewPreviewDescription.setTextHtml(d.plotText)
-                        if (isLayout(PHONE)) {
-                            resultviewPreviewPoster.loadImage(
-                                d.posterImage ?: d.posterBackgroundImage,
-                                headers = d.posterHeaders
-                            )
-                        } else {
-                            resultviewPreviewPoster.loadImage(
-                                d.posterBackgroundImage ?: d.posterImage,
-                                headers = d.posterHeaders
-                            )
-                        }
-
-                        setUserData(syncViewModel.userData.value)
-                        setWatchStatus(viewModel.watchStatus.value)
-                        setSubscribeStatus(viewModel.subscribeStatus.value)
-
-                        resultviewPreviewBookmark.setOnClickListener {
-                            //viewModel.updateWatchStatus(WatchType.PLANTOWATCH)
+                    ensurePreviewPopupDialog()
+                    val posterUrl = if (isLayout(PHONE)) {
+                        d.posterImage ?: d.posterBackgroundImage
+                    } else {
+                        d.posterBackgroundImage ?: d.posterImage
+                    }
+                    previewPopupState.value = previewPopupState.value.copy(
+                        isLoading = false,
+                        title = d.title,
+                        posterUrl = posterUrl,
+                        metaType = d.typeText?.asStringNull(this@MainActivity),
+                        metaYear = d.yearText?.asStringNull(this@MainActivity),
+                        metaDuration = d.durationText?.asStringNull(this@MainActivity),
+                        metaRating = d.ratingText?.asStringNull(this@MainActivity),
+                        description = d.plotText.asString(this@MainActivity).html().toString(),
+                        onBookmarkClick = {
                             if (isLocalList) {
                                 val value = viewModel.watchStatus.value ?: WatchType.NONE
 
@@ -1574,22 +1638,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                     syncViewModel.publishUserData()
                                 }
                             }
-                        }
-
-                        observeNullable(viewModel.favoriteStatus) observeFavoriteStatus@{ isFavorite ->
-                            resultviewPreviewFavorite.isVisible = isFavorite != null
-                            if (isFavorite == null) return@observeFavoriteStatus
-
-                            val drawable = if (isFavorite) {
-                                R.drawable.ic_baseline_favorite_24
-                            } else {
-                                R.drawable.ic_baseline_favorite_border_24
-                            }
-
-                            resultviewPreviewFavorite.setImageResource(drawable)
-                        }
-
-                        resultviewPreviewFavorite.setOnClickListener {
+                        },
+                        onFavoriteClick = {
                             viewModel.toggleFavoriteStatus(this@MainActivity) { newStatus: Boolean? ->
                                 if (newStatus == null) return@toggleFavoriteStatus
 
@@ -1603,27 +1653,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                     ?: txt(R.string.no_data).asStringNull(this@MainActivity) ?: ""
                                 showToast(txt(message, name), Toast.LENGTH_SHORT)
                             }
-                        }
-
-                        if (isLayout(PHONE)) // dont want this clickable on tv layout
-                            resultviewPreviewDescription.setOnClickListener { view ->
-                                view.context?.let { ctx ->
-                                    val builder: AlertDialog.Builder =
-                                        AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
-                                    builder.setMessage(d.plotText.asString(ctx).html())
-                                        .setTitle(d.plotHeaderText.asString(ctx))
-                                        .show()
-                                }
-                            }
-
-                        resultviewPreviewMoreInfo.setOnClickListener {
+                        },
+                        onMoreInfoClick = {
                             viewModel.clear()
                             hidePreviewPopupDialog()
                             lastPopup?.let {
                                 loadSearchResult(it)
                             }
-                        }
-                    }
+                        },
+                    )
+
+                    setUserData(syncViewModel.userData.value)
+                    setWatchStatus(viewModel.watchStatus.value)
+                    setSubscribeStatus(viewModel.subscribeStatus.value)
+                    previewPopupState.value = previewPopupState.value.copy(
+                        isFavorite = viewModel.favoriteStatus.value,
+                    )
                 }
             }
         }
@@ -1658,6 +1703,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         navRailView.menu.findItem(R.id.navigation_library)?.setIcon(icon)
                         navView.menu.findItem(R.id.navigation_library)?.setIcon(icon)
                     }
+                    floatingNavLibraryIcon =
+                        if (syncAPI?.idPrefix == localListApi.idPrefix) null else syncAPI?.icon
                 }
             }
         }

@@ -1076,31 +1076,17 @@ class ResultViewModel2 : ViewModel() {
             context.getString(R.string.duplicate_message_multiple, bulletPoints)
         }
 
-        val builder: AlertDialog.Builder = AlertDialog.Builder(context)
-
-        val dialogClickListener =
-            DialogInterface.OnClickListener { _, which ->
-                when (which) {
-                    DialogInterface.BUTTON_POSITIVE -> {
-                        checkDuplicatesCallback.invoke(true, emptyList())
-                    }
-
-                    DialogInterface.BUTTON_NEGATIVE -> {
-                        checkDuplicatesCallback.invoke(false, emptyList())
-                    }
-
-                    DialogInterface.BUTTON_NEUTRAL -> {
-                        checkDuplicatesCallback.invoke(true, duplicateEntries.map { it.id })
-                    }
-                }
-            }
-
-        builder.setTitle(R.string.duplicate_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.duplicate_add, dialogClickListener)
-            .setNegativeButton(R.string.duplicate_cancel, dialogClickListener)
-            .setNeutralButton(replaceMessage, dialogClickListener)
-            .show().setDefaultFocus()
+        com.lagradost.cloudstream3.utils.ComposeUtilityDialogs.showConfirmGlassDialog(
+            context = context,
+            title = context.getString(R.string.duplicate_title),
+            message = message,
+            positiveText = context.getString(R.string.duplicate_add),
+            negativeText = context.getString(R.string.duplicate_cancel),
+            neutralText = context.getString(replaceMessage),
+            onPositive = { checkDuplicatesCallback.invoke(true, emptyList()) },
+            onNegative = { checkDuplicatesCallback.invoke(false, emptyList()) },
+            onNeutral = { checkDuplicatesCallback.invoke(true, duplicateEntries.map { it.id }) },
+        )
     }
 
     private fun getImdbIdFromSyncData(syncData: Map<String, String>?): String? {

@@ -29,41 +29,29 @@ object DownloadButtonSetup {
         when (click.action) {
             DOWNLOAD_ACTION_DELETE_FILE -> {
                 activity?.let { ctx ->
-                    val builder: AlertDialog.Builder = AlertDialog.Builder(ctx)
-                    val dialogClickListener =
-                        DialogInterface.OnClickListener { _, which ->
-                            when (which) {
-                                DialogInterface.BUTTON_POSITIVE -> {
-                                    VideoDownloadManager.deleteFilesAndUpdateSettings(
-                                        ctx,
-                                        setOf(id),
-                                        MainScope()
-                                    )
-                                }
-
-                                DialogInterface.BUTTON_NEGATIVE -> {
-                                    // Do nothing on cancel
-                                }
-                            }
-                        }
-
                     try {
-                        builder.setTitle(R.string.delete_file)
-                            .setMessage(
-                                ctx.getString(R.string.delete_message).format(
-                                    ctx.getNameFull(
-                                        click.data.name,
-                                        click.data.episode,
-                                        click.data.season
-                                    )
+                        com.lagradost.cloudstream3.utils.ComposeUtilityDialogs.showConfirmGlassDialog(
+                            context = ctx,
+                            title = ctx.getString(R.string.delete_file),
+                            message = ctx.getString(R.string.delete_message).format(
+                                ctx.getNameFull(
+                                    click.data.name,
+                                    click.data.episode,
+                                    click.data.season,
+                                ),
+                            ),
+                            positiveText = ctx.getString(R.string.delete),
+                            negativeText = ctx.getString(R.string.cancel),
+                            onPositive = {
+                                VideoDownloadManager.deleteFilesAndUpdateSettings(
+                                    ctx,
+                                    setOf(id),
+                                    MainScope(),
                                 )
-                            )
-                            .setPositiveButton(R.string.delete, dialogClickListener)
-                            .setNegativeButton(R.string.cancel, dialogClickListener)
-                            .show().setDefaultFocus()
+                            },
+                        )
                     } catch (e: Exception) {
                         logError(e)
-                        // ye you somehow fucked up formatting did you?
                     }
                 }
             }

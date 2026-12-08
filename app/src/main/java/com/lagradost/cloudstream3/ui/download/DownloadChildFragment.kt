@@ -1,35 +1,32 @@
 package com.lagradost.cloudstream3.ui.download
 
 import android.os.Bundle
-import android.text.format.Formatter.formatShortFileSize
+import android.view.LayoutInflater
 import android.view.View
-import androidx.core.view.isGone
-import androidx.core.view.isVisible
+import android.view.ViewGroup
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.databinding.FragmentChildDownloadsBinding
 import com.lagradost.cloudstream3.mvvm.Resource
-import com.lagradost.cloudstream3.mvvm.observe
-import com.lagradost.cloudstream3.mvvm.observeNullable
-import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup.handleDownloadClick
-import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
-import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
-import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
-import com.lagradost.cloudstream3.utils.UIHelper.setAppBarNoScrollFlagsOnTV
+import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
+import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
-class DownloadChildFragment : BaseFragment<FragmentChildDownloadsBinding>(
-    BaseFragment.BindingCreator.Inflate(FragmentChildDownloadsBinding::inflate)
-) {
-
+class DownloadChildFragment : Fragment() {
     private val downloadViewModel: DownloadViewModel by activityViewModels()
+    private val uiState = MutableStateFlow(DownloadChildUiState())
 
     companion object {
         fun newInstance(headerName: String, folder: String): Bundle {
@@ -46,133 +43,129 @@ class DownloadChildFragment : BaseFragment<FragmentChildDownloadsBinding>(
         super.onDestroyView()
     }
 
-    override fun fixLayout(view: View) {
-        fixSystemBarsPadding(
-            view,
-            padBottom = isLandscape(),
-            padLeft = isLayout(TV or EMULATOR)
-        )
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        return ComposeView(inflater.context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                val state by uiState.collectAsState()
+                CloudStreamThemeAppSettings {
+                    DownloadChildScreen(
+                        state = state,
+                        onEvent = ::handleEvent,
+                    )
+                }
+            }
+        }
     }
 
-    override fun onBindingCreated(binding: FragmentChildDownloadsBinding) {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        fixSystemBarsPadding(
+            view,
+            padTop = false,
+            padBottom = isLandscape(),
+            padLeft = isLayout(TV or EMULATOR),
+        )
+
         val folder = arguments?.getString("folder")
         val name = arguments?.getString("name")
         if (folder == null) {
-            dispatchBackPressed()
+            activity?.popCurrentPage()
             return
         }
 
+        uiState.update { it.copy(title = name.orEmpty()) }
         context?.let { downloadViewModel.updateChildList(it, folder) }
 
-        binding.downloadChildToolbar.apply {
-            title = name
-            if (isLayout(PHONE or EMULATOR)) {
-                setNavigationIcon(R.drawable.ic_baseline_arrow_back_24)
-                setNavigationOnClickListener {
-                    dispatchBackPressed()
-                }
-            }
-            setAppBarNoScrollFlagsOnTV()
-        }
-
-        binding.downloadDeleteAppbar.setAppBarNoScrollFlagsOnTV()
-
-        observe(downloadViewModel.childCards) { cards ->
+        downloadViewModel.childCards.observe(viewLifecycleOwner) { cards ->
             when (cards) {
                 is Resource.Success -> {
                     if (cards.value.isEmpty()) {
-                        dispatchBackPressed()
+                        activity?.popCurrentPage()
                     }
-                    (binding.downloadChildList.adapter as? DownloadAdapter)?.submitList(cards.value)
+                    uiState.update { it.copy(isLoading = false, items = cards.value) }
+                }
+
+                is Resource.Loading -> {
+                    uiState.update { it.copy(isLoading = true) }
                 }
 
                 else -> {
-                    (binding.downloadChildList.adapter as? DownloadAdapter)?.submitList(null)
+                    uiState.update { it.copy(isLoading = false, items = emptyList()) }
                 }
             }
         }
 
-        observe(downloadViewModel.selectedBytes) {
-            updateDeleteButton(downloadViewModel.selectedItemIds.value?.count() ?: 0, it)
+        downloadViewModel.selectedBytes.observe(viewLifecycleOwner) { bytes ->
+            uiState.update { it.copy(selectedBytes = bytes ?: 0L) }
         }
 
+        downloadViewModel.selectedItemIds.observe(viewLifecycleOwner) { selection ->
+            if (selection == null) {
+                activity?.detachBackPressedCallback("Downloads")
+            } else {
+                activity?.attachBackPressedCallback("Downloads") {
+                    downloadViewModel.cancelSelection()
+                }
+            }
+            uiState.update {
+                it.copy(
+                    selectedIds = selection,
+                    isAllSelected = downloadViewModel.isAllChildrenSelected(),
+                )
+            }
+        }
+    }
 
-        binding.apply {
-            btnDelete.setOnClickListener { view ->
-                downloadViewModel.handleMultiDelete(view.context ?: return@setOnClickListener)
+    private fun handleEvent(event: DownloadChildUiEvent) {
+        when (event) {
+            is DownloadChildUiEvent.Back -> activity?.popCurrentPage()
+
+            is DownloadChildUiEvent.PlayEpisode -> {
+                handleDownloadClick(DownloadClickEvent(DOWNLOAD_ACTION_PLAY_FILE, event.child.data))
             }
 
-            btnCancel.setOnClickListener {
-                downloadViewModel.cancelSelection()
+            is DownloadChildUiEvent.PauseDownload -> {
+                handleDownloadClick(DownloadClickEvent(DOWNLOAD_ACTION_PAUSE_DOWNLOAD, event.child.data))
             }
 
-            btnToggleAll.setOnClickListener {
-                val allSelected = downloadViewModel.isAllChildrenSelected()
-                if (allSelected) {
+            is DownloadChildUiEvent.ResumeDownload -> {
+                handleDownloadClick(DownloadClickEvent(DOWNLOAD_ACTION_RESUME_DOWNLOAD, event.child.data))
+            }
+
+            is DownloadChildUiEvent.DeleteSingle -> {
+                val ctx = context ?: return
+                downloadViewModel.handleSingleDelete(ctx, event.child.data.id)
+            }
+
+            is DownloadChildUiEvent.ToggleSelection -> {
+                if (event.selected) {
+                    downloadViewModel.addSelected(event.itemId)
+                } else {
+                    downloadViewModel.removeSelected(event.itemId)
+                }
+            }
+
+            is DownloadChildUiEvent.ToggleSelectAll -> {
+                if (downloadViewModel.isAllChildrenSelected()) {
                     downloadViewModel.clearSelectedItems()
                 } else {
                     downloadViewModel.selectAllChildren()
                 }
             }
-        }
 
-        observeNullable(downloadViewModel.selectedItemIds) { selection ->
-            val isMultiDeleteState = selection != null
-            val adapter = binding.downloadChildList.adapter as? DownloadAdapter
-            adapter?.setIsMultiDeleteState(isMultiDeleteState)
-            binding.downloadDeleteAppbar.isVisible = isMultiDeleteState
-            binding.downloadChildToolbar.isGone = isMultiDeleteState
-
-            if (selection == null) {
-                activity?.detachBackPressedCallback("Downloads")
-                return@observeNullable
-            }
-            activity?.attachBackPressedCallback("Downloads") {
+            is DownloadChildUiEvent.CancelSelection -> {
                 downloadViewModel.cancelSelection()
             }
 
-            updateDeleteButton(selection.count(), downloadViewModel.selectedBytes.value ?: 0L)
-
-            binding.btnDelete.isVisible = selection.isNotEmpty()
-            binding.selectItemsText.isVisible = selection.isEmpty()
-
-            val allSelected = downloadViewModel.isAllChildrenSelected()
-            if (allSelected) {
-                binding.btnToggleAll.setText(R.string.deselect_all)
-            } else binding.btnToggleAll.setText(R.string.select_all)
-        }
-
-        val adapter = DownloadAdapter(
-            {},
-            { click ->
-                if (click.action == DOWNLOAD_ACTION_DELETE_FILE) {
-                    context?.let { ctx ->
-                        downloadViewModel.handleSingleDelete(ctx, click.data.id)
-                    }
-                } else handleDownloadClick(click)
-            },
-            { itemId, isChecked ->
-                if (isChecked) {
-                    downloadViewModel.addSelected(itemId)
-                } else downloadViewModel.removeSelected(itemId)
+            is DownloadChildUiEvent.DeleteSelected -> {
+                val ctx = context ?: return
+                downloadViewModel.handleMultiDelete(ctx)
             }
-        )
-
-        binding.downloadChildList.apply {
-            setHasFixedSize(true)
-            setItemViewCacheSize(20)
-            this.adapter = adapter
-            setLinearListLayout(
-                isHorizontal = false,
-                nextRight = FOCUS_SELF,
-                nextDown = FOCUS_SELF,
-            )
         }
-    }
-
-    private fun updateDeleteButton(count: Int, selectedBytes: Long) {
-        val formattedSize = formatShortFileSize(context, selectedBytes)
-        binding?.btnDelete?.text =
-            getString(R.string.delete_format).format(count, formattedSize)
     }
 }

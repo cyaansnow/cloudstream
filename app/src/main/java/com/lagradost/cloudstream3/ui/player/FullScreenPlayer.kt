@@ -27,6 +27,11 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
@@ -66,6 +71,9 @@ import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.txt
+import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.math.roundToInt
 
 private const val SUBTITLE_DELAY_BUNDLE_KEY = "subtitle_delay"
@@ -86,6 +94,14 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private var metadataVisibilityToken = 0
     protected var hasEpisodes = false
         private set
+
+    protected val overlayState = MutableStateFlow(PlayerOverlayUiState())
+    protected val activeDialogState = MutableStateFlow<PlayerDialogState?>(null)
+    private var composeOverlayView: ComposeView? = null
+    protected var isComposeSkipOpVisible: Boolean = false
+
+    open fun hasNextEpisode(): Boolean = false
+    open fun hasPrevEpisode(): Boolean = false
 
     /**
      * Default profile 1
@@ -114,7 +130,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             0L
         }
 
-    private var isShowingEpisodeOverlay: Boolean = false
+    protected var isShowingEpisodeOverlay: Boolean = false
     private var previousPlayStatus: Boolean = false
 
     override fun fixLayout(view: View) = Unit
@@ -170,7 +186,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     /** Checks if any top level dialog is open and showing */
     fun isDialogOpen() =
-        selectSourceDialog?.isShowing == true
+        activeDialogState.value != null
+                || selectSourceDialog?.isShowing == true
                 || selectTrackDialog?.isShowing == true
                 || selectSpeedDialog?.isShowing == true
                 || selectSubtitlesDialog?.isShowing == true
@@ -232,6 +249,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroyView() {
+        composeOverlayView = null
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
@@ -240,6 +258,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     open fun showMirrorsDialogue() {
         throw NotImplementedError()
     }
+
+    open fun showSourcesDialogue() = showMirrorsDialogue()
+
+    open fun showSubtitlesDialogue() = showMirrorsDialogue()
 
     open fun showTracksDialogue() {
         throw NotImplementedError()
@@ -357,14 +379,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
-    override fun subtitlesChanged() {
+    protected fun canOffsetSubtitles(): Boolean {
         val tracks = player.getVideoTracks()
         val isBuiltinSubtitles = tracks.currentTextTracks.all { track ->
             track.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES
         }
+        return !isBuiltinSubtitles && tracks.currentTextTracks.isNotEmpty()
+    }
+
+    override fun subtitlesChanged() {
         // Subtitle offset is not possible on built-in media3 tracks
-        playerBinding?.playerSubtitleOffsetBtt?.isGone =
-            isBuiltinSubtitles || tracks.currentTextTracks.isEmpty()
+        playerBinding?.playerSubtitleOffsetBtt?.isVisible = canOffsetSubtitles()
     }
 
     private fun restoreOrientationWithSensor(activity: Activity) {
@@ -507,130 +532,34 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         player.seekTime(85000) // skip 85s
     }
 
-    private fun showSubtitleOffsetDialog() {
-        val ctx = context ?: return
-        // Pause player because the subtitles cannot be continuously updated to follow playback.
-        player.handleEvent(
-            CSPlayerEvent.Pause,
-            PlayerEventSource.UI
+    protected fun showSubtitleOffsetDialog() {
+        val wasPlaying = player.getIsPlaying()
+        player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        isShowing = false
+        syncOverlayState()
+
+        fun dismissDialog() {
+            activeDialogState.value = null
+            activity?.hideSystemUI()
+            if (wasPlaying) {
+                player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+            }
+        }
+
+        activeDialogState.value = PlayerDialogState.SubtitleOffset(
+            initialOffsetMs = subtitleDelay,
+            onApply = { newOffset ->
+                subtitleDelay = newOffset
+                dismissDialog()
+                player.seekTime(1L)
+            },
+            onReset = {
+                subtitleDelay = 0L
+                dismissDialog()
+                player.seekTime(1L)
+            },
+            onDismiss = ::dismissDialog,
         )
-
-        val binding = SubtitleOffsetBinding.inflate(LayoutInflater.from(ctx), null, false)
-
-        // Use dialog as opposed to alertdialog to get fullscreen
-        val dialog = Dialog(ctx, R.style.DialogFullscreenPlayer).apply {
-            setContentView(binding.root)
-        }
-        this.selectSubtitlesDialog = dialog
-        dialog.show()
-
-        val isPortrait =
-            ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        fixSystemBarsPadding(binding.root, fixIme = isPortrait)
-
-        var currentOffset = subtitleDelay
-        binding.apply {
-            var subtitleAdapter: SubtitleOffsetItemAdapter? = null
-
-            subtitleOffsetInput.doOnTextChanged { text, _, _, _ ->
-                text?.toString()?.toLongOrNull()?.let { time ->
-                    currentOffset = time
-
-                    // Scroll to the first active subtitle
-                    val playerPosition = player.getPosition() ?: 0
-                    val totalPosition = playerPosition + currentOffset
-                    subtitleAdapter?.updateTime(totalPosition)
-
-                    subtitleAdapter?.getLatestActiveItem(totalPosition)
-                        ?.let { subtitlePos ->
-                            subtitleOffsetRecyclerview.scrollToPosition(subtitlePos)
-                        }
-
-                    val str = when {
-                        time > 0L -> {
-                            txt(R.string.subtitle_offset_extra_hint_before_format, time)
-                        }
-
-                        time < 0L -> {
-                            txt(R.string.subtitle_offset_extra_hint_later_format, -time)
-                        }
-
-                        else -> {
-                            txt(R.string.subtitle_offset_extra_hint_none_format)
-                        }
-                    }
-                    subtitleOffsetSubTitle.setText(str)
-                }
-            }
-            subtitleOffsetInput.text =
-                Editable.Factory.getInstance()?.newEditable(currentOffset.toString())
-
-            val subtitles = player.getSubtitleCues().toMutableList()
-
-            subtitleOffsetRecyclerview.isVisible = subtitles.isNotEmpty()
-            noSubtitlesLoadedNotice.isVisible = subtitles.isEmpty()
-
-            val initialSubtitlePosition = (player.getPosition() ?: 0) + currentOffset
-            subtitleAdapter =
-                SubtitleOffsetItemAdapter(initialSubtitlePosition) { subtitleCue ->
-                    val playerPosition = player.getPosition() ?: 0
-                    subtitleOffsetInput.text = Editable.Factory.getInstance()
-                        ?.newEditable((subtitleCue.startTimeMs - playerPosition).toString())
-                }.apply {
-                    submitList(subtitles)
-                }
-
-            subtitleOffsetRecyclerview.adapter = subtitleAdapter
-            // Prevent flashing changes when changing items
-            (subtitleOffsetRecyclerview.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations =
-                false
-
-            val firstSubtitle = subtitleAdapter.getLatestActiveItem(initialSubtitlePosition)
-            subtitleOffsetRecyclerview.scrollToPosition(firstSubtitle)
-
-            val buttonChange = 100L
-            val buttonChangeMore = 1000L
-
-            fun changeBy(by: Long) {
-                val current = (subtitleOffsetInput.text?.toString()?.toLongOrNull() ?: 0) + by
-                subtitleOffsetInput.text =
-                    Editable.Factory.getInstance()?.newEditable(current.toString())
-            }
-
-            subtitleOffsetAdd.setOnClickListener {
-                changeBy(buttonChange)
-            }
-            subtitleOffsetAddMore.setOnClickListener {
-                changeBy(buttonChangeMore)
-            }
-            subtitleOffsetSubtract.setOnClickListener {
-                changeBy(-buttonChange)
-            }
-            subtitleOffsetSubtractMore.setOnClickListener {
-                changeBy(-buttonChangeMore)
-            }
-
-            dialog.setOnDismissListener {
-                selectSubtitlesDialog = null
-                activity?.hideSystemUI()
-            }
-            applyBtt.setOnClickListener {
-                selectSubtitlesDialog = null
-                subtitleDelay = currentOffset
-                dialog.dismissSafe(activity)
-                player.seekTime(1L)
-            }
-            resetBtt.setOnClickListener {
-                selectSubtitlesDialog = null
-                subtitleDelay = 0
-                dialog.dismissSafe(activity)
-                player.seekTime(1L)
-            }
-            cancelBtt.setOnClickListener {
-                selectSubtitlesDialog = null
-                dialog.dismissSafe(activity)
-            }
-        }
     }
 
     @SuppressLint("SetTextI18n")
@@ -644,68 +573,22 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     private fun showSpeedDialog() {
-        val act = activity ?: return
-        val isPlaying = player.getIsPlaying()
+        val wasPlaying = player.getIsPlaying()
         player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        isShowing = false
+        syncOverlayState()
 
-        val binding: SpeedDialogBinding = SpeedDialogBinding.inflate(
-            LayoutInflater.from(act)
+        activeDialogState.value = PlayerDialogState.Speed(
+            currentSpeed = player.getPlaybackSpeed(),
+            onSelectSpeed = { speed -> setPlayBackSpeed(speed) },
+            onDismiss = {
+                activeDialogState.value = null
+                activity?.hideSystemUI()
+                if (wasPlaying) {
+                    player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+                }
+            },
         )
-
-        updateSpeedDialogBinding(binding)
-        for ((view, speed) in arrayOf(
-            binding.speed25 to 0.25f,
-            binding.speed100 to 1.0f,
-            binding.speed125 to 1.25f,
-            binding.speed150 to 1.5f,
-            binding.speed200 to 2.0f,
-        )) {
-            view.setOnClickListener {
-                setPlayBackSpeed(speed)
-                updateSpeedDialogBinding(binding)
-            }
-        }
-
-        binding.speedMinus.setOnClickListener {
-            setPlayBackSpeed(maxOf((player.getPlaybackSpeed() - 0.1f), 0.1f))
-            updateSpeedDialogBinding(binding)
-        }
-
-        binding.speedPlus.setOnClickListener {
-            setPlayBackSpeed(minOf((player.getPlaybackSpeed() + 0.1f), 2.0f))
-            updateSpeedDialogBinding(binding)
-        }
-
-        binding.speedBar.addOnChangeListener { _, value, fromUser ->
-            if (fromUser) {
-                setPlayBackSpeed(value)
-                updateSpeedDialogBinding(binding)
-            }
-        }
-
-        val dismiss = DialogInterface.OnDismissListener {
-            activity?.hideSystemUI()
-            if (isPlaying) {
-                player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
-            }
-            selectSpeedDialog = null
-        }
-
-        // if (isLayout(PHONE)) {
-        //    val builder =
-        //        BottomSheetDialog(act, R.style.AlertDialogCustom)
-        //    builder.setContentView(binding.root)
-        //    builder.setOnDismissListener(dismiss)
-        //    builder.show()
-        //} else {
-        val builder =
-            AlertDialog.Builder(act, R.style.AlertDialogCustom)
-                .setView(binding.root)
-        builder.setOnDismissListener(dismiss)
-        val dialog = builder.create()
-        this.selectSpeedDialog = dialog
-        dialog.show()
-        //}
     }
 
     // getColorStateList(index) on a TypedArray built from a raw intArrayOf(...) can't be
@@ -1037,25 +920,31 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
         }
         playerBinding?.apply {
-            playerLockHolder.isGone = isGone
-            playerVideoBar.isGone = isGone
-
-            playerPausePlayHolderHolder.isGone =
-                isGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
-            playerTopHolder.isGone = isGone
-            val showPlayerEpisodes = !isGone && isThereEpisodes()
-            playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
-            playerEpisodesButton.isVisible = showPlayerEpisodes
-            playerVideoTitleHolder.isGone = togglePlayerTitleGone || playerVideoTitle.text.isBlank()
-            playerVideoTitleRez.isGone = isGone || playerVideoTitleRez.text.isBlank()
-            playerEpisodeFiller.isGone = isGone
-            playerCenterMenu.isGone = isGone
-            playerLock.isGone = !isShowing
-            playerGoBackHolder.isGone = isGone
-            playerSourcesBtt.isGone = isGone
-            shadowOverlay.isGone = isGone
-            playerSkipEpisode.isClickable = !isGone
+            playerLockHolder.isGone = true
+            playerVideoBar.isGone = true
+            playerPausePlayHolderHolder.isGone = true
+            playerTopHolder.isGone = true
+            playerEpisodesButtonRoot.isGone = true
+            playerEpisodesButton.isGone = true
+            playerVideoTitleHolder.isGone = true
+            playerVideoTitleRez.isGone = true
+            playerEpisodeFiller.isGone = true
+            playerCenterMenu.isGone = true
+            playerLock.isGone = true
+            playerGoBackHolder.isGone = true
+            playerSourcesBtt.isGone = true
+            shadowOverlay.isGone = true
+            downloadBothHeader.isGone = true
+            playerSkipOp.isGone = true
+            playerBuffering.isGone = true
+            // Keep skipChapterButton / playerSkipEpisode visibility intact for GeneratorPlayer
+            // state tracking, but make them invisible & non-clickable so Compose renders them.
+            playerSkipEpisode.alpha = 0f
+            playerSkipEpisode.isClickable = false
+            skipChapterButton.alpha = 0f
+            skipChapterButton.isClickable = false
         }
+        syncOverlayState()
     }
 
     private fun updateLockUI() {
@@ -1103,10 +992,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onSeekPreviewText(text: String?) {
-        playerBinding?.playerTimeText?.apply {
-            isVisible = text != null
-            if (text != null) this.text = text
-        }
+        playerBinding?.playerTimeText?.isGone = true
+        overlayState.update { it.copy(seekDeltaText = text) }
     }
 
     override fun onHidePlayerUI() {
@@ -1119,11 +1006,28 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             animateLayoutChanges()
         }
         autoHide()
+        syncOverlayState()
     }
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
         scheduleMetadataVisibility()
+        syncOverlayState()
+    }
+
+    override fun playerPositionChanged(position: Long, duration: Long) {
+        super.playerPositionChanged(position, duration)
+        val buffered = playerView?.player?.bufferedPosition ?: position
+        overlayState.update {
+            it.copy(
+                currentTimeMs = position,
+                durationMs = duration,
+                bufferedMs = buffered.coerceAtLeast(position),
+                isLive = duration <= 0L && currentPlayerStatus != CSPlayerLoading.IsBuffering,
+                isPlaying = player.getIsPlaying(),
+                isBuffering = currentPlayerStatus == CSPlayerLoading.IsBuffering,
+            )
+        }
     }
 
     // When the hold-speedup gesture fires, hide controls so the video is unobstructed.
@@ -1151,6 +1055,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun resize(resize: PlayerResize, showToast: Boolean) {
         super.resize(resize, showToast)
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()
+        val label = context?.getString(resize.nameRes)
+        overlayState.update { it.copy(resizeModeLabel = label) }
     }
 
     private fun handleKeyDownEvent(keyCode: Int): Boolean? {
@@ -1374,8 +1280,41 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
         super.onBindingCreated(binding, savedInstanceState)
 
+        val composeOverlay = ComposeView(binding.root.context).apply {
+            isClickable = false
+            isFocusable = false
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                val state by overlayState.collectAsState()
+                val dialogState by activeDialogState.collectAsState()
+                CloudStreamThemeAppSettings {
+                    PlayerOverlayScreen(
+                        state = state,
+                        onEvent = ::handleOverlayEvent,
+                        activeDialog = dialogState,
+                    )
+                }
+            }
+        }
+        composeOverlayView = composeOverlay
+        playerHostView?.gestureHelper?.apply {
+            onVolumeHudChanged = { pct -> overlayState.update { it.copy(volumePercent = pct) } }
+            onBrightnessHudChanged = { pct -> overlayState.update { it.copy(brightnessPercent = pct) } }
+        }
+        val loadingOverlayIndex = binding.playerBackground.indexOfChild(binding.playerLoadingOverlay)
+        binding.playerBackground.addView(
+            composeOverlay,
+            if (loadingOverlayIndex >= 0) loadingOverlayIndex else -1,
+            ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_PARENT,
+                ConstraintLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
         // This player is always full-screen; tell PlayerView so volume-key handling is active.
         playerHostView?.isFullScreen = true
+        playerHostView?.hideXmlBuffering = true
+        playerBinding?.playerBuffering?.isGone = true
 
         // Wire up the snap-hint outline view and schedule brightness overlay bounds update
         playerHostView?.videoOutline = playerBinding?.videoOutline
@@ -1620,17 +1559,24 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         updateOrientation()
     }
 
-    private fun toggleEpisodesOverlay(show: Boolean) {
+    protected fun toggleEpisodesOverlay(show: Boolean) {
         if (show && !isShowingEpisodeOverlay) {
             previousPlayStatus = player.getIsPlaying()
             player.handleEvent(CSPlayerEvent.Pause)
-            showEpisodesOverlay()
+            isShowing = false
             isShowingEpisodeOverlay = true
-            animateEpisodesOverlay(true)
+            composeOverlayView?.isVisible = true
+            showEpisodesOverlay()
+            syncOverlayState()
         } else if (isShowingEpisodeOverlay) {
             if (previousPlayStatus) player.handleEvent(CSPlayerEvent.Play)
             isShowingEpisodeOverlay = false
-            animateEpisodesOverlay(false)
+            if (activeDialogState.value is PlayerDialogState.Episodes) {
+                activeDialogState.value = null
+            }
+            playerBinding?.playerEpisodeOverlay?.isGone = true
+            composeOverlayView?.isVisible = true
+            syncOverlayState()
         }
     }
 
@@ -1651,9 +1597,114 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 .setInterpolator(AccelerateDecelerateInterpolator()).withEndAction {
                     if (!show) {
                         playerBinding?.playerEpisodeOverlay?.isGone = true
+                        composeOverlayView?.isVisible = true
                     }
                 }
                 .start()
+        }
+    }
+
+    protected fun syncOverlayState() {
+        val b = playerBinding
+        val episodesOverlayOpen = isShowingEpisodeOverlay || (b?.playerEpisodeOverlay?.isVisible == true)
+        composeOverlayView?.isVisible = true
+        val ctx = context
+        val showTvClock = isLayout(TV) && (ctx?.let {
+            PreferenceManager.getDefaultSharedPreferences(it)
+                .getBoolean(it.getString(R.string.tv_layout_clock_key), false)
+        } ?: false)
+
+        val skipLabel = b?.skipChapterButton?.takeIf { it.isVisible }?.text?.toString()
+        val seekSeconds = ((playerHostView?.gestureHelper?.fastForwardTime ?: 10_000L) / 1000L)
+            .toInt()
+            .coerceAtLeast(5)
+        val duration = player.getDuration() ?: overlayState.value.durationMs
+
+        overlayState.update {
+            it.copy(
+                isControlsVisible = isShowing && !episodesOverlayOpen,
+                isLocked = isLocked,
+                isPlaying = player.getIsPlaying(),
+                isBuffering = currentPlayerStatus == CSPlayerLoading.IsBuffering,
+                isLive = duration <= 0L && currentPlayerStatus != CSPlayerLoading.IsBuffering,
+                title = b?.playerVideoTitle?.text?.toString().orEmpty(),
+                episodeLabel = b?.playerVideoInfo?.text?.toString()?.takeIf { s -> s.isNotBlank() },
+                resolutionLabel = b?.playerVideoTitleRez?.text?.toString()?.takeIf { s -> s.isNotBlank() },
+                currentTimeMs = player.getPosition() ?: it.currentTimeMs,
+                durationMs = duration,
+                bufferedMs = playerView?.player?.bufferedPosition ?: it.bufferedMs,
+                seekStepSeconds = seekSeconds,
+                playbackSpeed = player.getPlaybackSpeed(),
+                hasNextEpisode = hasNextEpisode(),
+                hasPrevEpisode = hasPrevEpisode(),
+                hasEpisodesList = isThereEpisodes(),
+                hasAudioTracks = true,
+                hasCast = false,
+                isTvClockVisible = showTvClock,
+                skipChapterLabel = skipLabel,
+                isSkipOpVisible = isComposeSkipOpVisible,
+                fillerLabel = b?.playerEpisodeFillerHolder?.takeIf { h -> h.isVisible }
+                    ?.let { b.playerEpisodeFiller.text?.toString() },
+                isOffline = b?.offlinePin?.isVisible == true,
+                hasSubtitleOffset = b?.playerSubtitleOffsetBtt?.isVisible == true,
+                hasRotate = !isLayout(TV or EMULATOR) && playerRotateEnabled,
+                hasCompressor = playBackCompressorEnabled,
+                hasSkipOp = !isLayout(TV),
+            )
+        }
+    }
+
+    private fun handleOverlayEvent(event: PlayerOverlayUiEvent) {
+        when (event) {
+            PlayerOverlayUiEvent.Back -> activity?.popCurrentPage()
+            PlayerOverlayUiEvent.TogglePlayPause -> {
+                player.handleEvent(CSPlayerEvent.PlayPauseToggle)
+                playerHostView?.scheduleAutoHide()
+                syncOverlayState()
+            }
+            PlayerOverlayUiEvent.SeekBackward -> {
+                playerHostView?.gestureHelper?.rewind()
+                playerHostView?.scheduleAutoHide()
+            }
+            PlayerOverlayUiEvent.SeekForward -> {
+                playerHostView?.gestureHelper?.fastForward()
+                playerHostView?.scheduleAutoHide()
+            }
+            PlayerOverlayUiEvent.NextEpisode -> nextEpisode()
+            PlayerOverlayUiEvent.PrevEpisode -> prevEpisode()
+            is PlayerOverlayUiEvent.SeekTo -> {
+                player.seekTo(event.positionMs, PlayerEventSource.UI)
+                playerHostView?.scheduleAutoHide()
+                syncOverlayState()
+            }
+            PlayerOverlayUiEvent.ToggleLock -> toggleLock()
+            PlayerOverlayUiEvent.OpenQualitySources -> showSourcesDialogue()
+            PlayerOverlayUiEvent.OpenSubtitles -> showSubtitlesDialogue()
+            PlayerOverlayUiEvent.OpenAudioTracks -> showTracksDialogue()
+            PlayerOverlayUiEvent.OpenPlaybackSpeed -> showSpeedDialog()
+            PlayerOverlayUiEvent.CycleResize -> nextResize()
+            PlayerOverlayUiEvent.OpenEpisodes -> {
+                if (isThereEpisodes()) toggleEpisodesOverlay(true)
+            }
+            PlayerOverlayUiEvent.OpenCast -> Unit
+            PlayerOverlayUiEvent.OpenSettings -> Unit
+            PlayerOverlayUiEvent.SkipChapter -> {
+                player.handleEvent(CSPlayerEvent.SkipCurrentChapter)
+            }
+            PlayerOverlayUiEvent.ToggleControls -> onClickChange()
+            PlayerOverlayUiEvent.Rotate -> {
+                autoHide()
+                toggleRotate()
+            }
+            PlayerOverlayUiEvent.OpenSubtitleOffset -> showSubtitleOffsetDialog()
+            PlayerOverlayUiEvent.OpenCompressor -> {
+                autoHide()
+                showCompressorDialog()
+            }
+            PlayerOverlayUiEvent.SkipOp -> {
+                autoHide()
+                skipOp()
+            }
         }
     }
 }

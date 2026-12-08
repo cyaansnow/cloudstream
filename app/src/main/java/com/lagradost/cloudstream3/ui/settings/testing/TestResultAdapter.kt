@@ -6,6 +6,20 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainAPI
@@ -98,35 +112,68 @@ class TestResultAdapter() :
 
         failDescription.text = messages?.lastLine() ?: resultLog.lastLine()
 
-        logButton.setOnClickListener {
-            val builder: AlertDialog.Builder =
-                AlertDialog.Builder(it.context, R.style.AlertDialogCustom)
-            builder.setMessage(fullLog)
-                .setTitle(R.string.test_log)
-                // Ok button just closes the dialog
-                .setPositiveButton(R.string.ok) { _, _ -> }
+        logButton.setOnClickListener { view ->
+            val act = (view.context as? android.app.Activity)
+                ?: com.lagradost.cloudstream3.CommonActivity.activity
+                ?: return@setOnClickListener
 
-            api.sourcePlugin?.let { path ->
-                val pluginFile = File(path)
-                // Cannot delete a deleted plugin
-                if (!pluginFile.exists()) return@let
+            com.lagradost.cloudstream3.utils.ComposeDialogHelper.run {
+                act.showComposeHostDialog { dismiss ->
+                    val colors = com.lagradost.cloudstream4.theme.CloudStreamTheme.colors
+                    val spacing = com.lagradost.cloudstream4.theme.CloudStreamTheme.spacing
+                    val pluginFile = api.sourcePlugin?.let { File(it) }?.takeIf { it.exists() }
 
-                builder.setNegativeButton(R.string.delete_plugin) { _, _ ->
-                    ioSafe {
-                        val success = PluginManager.deletePlugin(pluginFile)
+                    com.lagradost.cloudstream4.compose.components.GlassModalSheet(
+                        onDismissRequest = dismiss,
+                        title = act.getString(R.string.test_log),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 380.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(
+                                text = fullLog,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
 
-                        runOnMainThread {
-                            if (success) {
-                                showToast(R.string.plugin_deleted, Toast.LENGTH_SHORT)
-                            } else {
-                                showToast(R.string.error, Toast.LENGTH_SHORT)
+                        Spacer(modifier = Modifier.height(spacing.md))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.End),
+                        ) {
+                            if (pluginFile != null) {
+                                com.lagradost.cloudstream4.compose.components.AppButton(
+                                    text = act.getString(R.string.delete_plugin),
+                                    style = com.lagradost.cloudstream4.compose.components.AppButtonStyle.Secondary,
+                                    onClick = {
+                                        dismiss()
+                                        ioSafe {
+                                            val success = PluginManager.deletePlugin(pluginFile)
+                                            runOnMainThread {
+                                                if (success) {
+                                                    showToast(R.string.plugin_deleted, Toast.LENGTH_SHORT)
+                                                } else {
+                                                    showToast(R.string.error, Toast.LENGTH_SHORT)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
                             }
+                            com.lagradost.cloudstream4.compose.components.AppButton(
+                                text = act.getString(R.string.ok),
+                                style = com.lagradost.cloudstream4.compose.components.AppButtonStyle.Primary,
+                                onClick = dismiss,
+                            )
                         }
                     }
                 }
             }
-
-            builder.show()
         }
     }
 }

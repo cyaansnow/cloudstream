@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
@@ -22,6 +23,7 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.navigation.NavigationBarItemView
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.activity
+import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainActivity
@@ -33,11 +35,14 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.debugException
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
+import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountEditDialog
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
+import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.getDisplayName
+import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.selectHomepage
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
@@ -640,6 +645,55 @@ class HomeParentItemAdapterPreview(
             }
 
             (binding as? FragmentHomeHeadBinding)?.apply {
+                val isPhoneLayout = !isLayout(TV or EMULATOR)
+                homeHeadChangeApi.isVisible = isPhoneLayout
+                alternateHomeHeadChangeApi.isVisible = isPhoneLayout
+
+                val openProviderPicker = View.OnClickListener { view ->
+                    view.context.selectHomepage(viewModel.apiName.value) { api ->
+                        viewModel.loadAndCancel(api, forceReload = true, fromUI = true)
+                    }
+                }
+                val reloadProvider = View.OnLongClickListener {
+                    val apiName = viewModel.apiName.value ?: return@OnLongClickListener false
+                    if (apiName == noneApi.name) return@OnLongClickListener false
+                    viewModel.loadAndCancel(apiName, forceReload = true, fromUI = true)
+                    showToast(R.string.action_reload, Toast.LENGTH_SHORT)
+                    true
+                }
+
+                homeHeadChangeApi.setOnClickListener(openProviderPicker)
+                homeHeadChangeApi.setOnLongClickListener(reloadProvider)
+                alternateHomeHeadChangeApi.setOnClickListener(openProviderPicker)
+                alternateHomeHeadChangeApi.setOnLongClickListener(reloadProvider)
+
+                homeHeadChangeApiText.observe(viewModel.apiName) { apiName ->
+                    val displayApiName =
+                        homeHeadChangeApiText.context.getDisplayName(apiName) ?: apiName
+                    homeHeadChangeApiText.text = displayApiName
+                    alternateHomeHeadChangeApiText.text = displayApiName
+                }
+
+                homeSearch.setOnSearchClickListener {
+                    homeHeadChangeApi.isGone = true
+                    homeHeadSpacer.isGone = true
+                    (homeSearch.layoutParams as? android.widget.LinearLayout.LayoutParams)?.let {
+                        it.width = 0
+                        it.weight = 1f
+                        homeSearch.layoutParams = it
+                    }
+                }
+                homeSearch.setOnCloseListener {
+                    homeHeadChangeApi.isVisible = isPhoneLayout
+                    homeHeadSpacer.isVisible = true
+                    (homeSearch.layoutParams as? android.widget.LinearLayout.LayoutParams)?.let {
+                        it.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                        it.weight = 0f
+                        homeSearch.layoutParams = it
+                    }
+                    false
+                }
+
                 homeSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
                     override fun onQueryTextSubmit(query: String): Boolean {
                         viewModel.queryTextSubmit(query)

@@ -5,11 +5,23 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
+import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
+import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safeApiCall
+import com.lagradost.cloudstream3.syncproviders.SyncIdName
+import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.player.source_priority.ProfileSettings
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
@@ -25,11 +37,20 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.annotations.Contract
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 typealias VideoLink = Pair<ExtractorLink?, ExtractorUri?>
 
@@ -201,6 +222,17 @@ class PlayerGeneratorViewModel : ViewModel() {
 
     private val _currentStamps = MutableLiveData<VideoLive<List<VideoSkipStamp>>>(null)
     val currentStamps: LiveData<VideoLive<List<VideoSkipStamp>>> = _currentStamps
+
+    private val _otherProvidersStatus = MutableLiveData<Pair<Boolean, String?>>(false to null)
+    val otherProvidersStatus: LiveData<Pair<Boolean, String?>> = _otherProvidersStatus
+
+    private var otherProvidersJob: Job? = null
+    private val linkProviderMap = ConcurrentHashMap<String, String>()
+
+    fun getProviderNameForLink(link: ExtractorLink?): String? {
+        if (link == null) return null
+        return linkProviderMap[link.url] ?: link.source.takeIf { it.isNotBlank() }
+    }
 
     /**
      * Modifies the `state` variable safely, and with the correct observe behavior.
@@ -386,6 +418,9 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
+        otherProvidersJob?.cancel()
+        linkProviderMap.clear()
+        _otherProvidersStatus.postValue(false to null)
         val index = episodeIndex
 
         // Clear old data and reset the state
@@ -444,6 +479,180 @@ class PlayerGeneratorViewModel : ViewModel() {
                     }
                 }
             }
+        }
+    }
+
+    fun loadOtherProviderSources() {
+        val genState = state.generatorState ?: return
+        val response = genState.response
+        val meta = genState.meta as? ResultEpisode
+        val currentApiName = meta?.apiName ?: response?.apiName
+        val title = response?.name ?: meta?.name ?: return
+        val tvType = response?.type ?: meta?.tvType
+        val targetYear = response?.year
+        val targetSeason = meta?.season
+        val targetEpisode = meta?.episode
+
+        val imdbId = response?.getImdbId()
+        val malId = response?.getMalId()?.toString()
+        val aniListId = response?.getAniListId()?.toString()
+
+        val candidates = synchronized(APIHolder.apis) { APIHolder.apis.toList() }
+            .filter { api ->
+                api.name != currentApiName &&
+                    api.name != "None" &&
+                    api.name != "Random" &&
+                    (tvType == null || api.supportedTypes.contains(tvType))
+            }
+            .sortedByDescending { api ->
+                val hasMatchingSync =
+                    (imdbId != null && SyncIdName.Imdb in api.supportedSyncNames) ||
+                        (malId != null && SyncIdName.MyAnimeList in api.supportedSyncNames) ||
+                        (aniListId != null && SyncIdName.Anilist in api.supportedSyncNames)
+                if (hasMatchingSync) 1 else 0
+            }
+            .take(8)
+
+        if (candidates.isEmpty()) {
+            _otherProvidersStatus.postValue(false to "No compatible providers available")
+            return
+        }
+
+        otherProvidersJob?.cancel()
+        _otherProvidersStatus.postValue(true to "Checking ${candidates.size} providers…")
+
+        otherProvidersJob = viewModelScope.launchSafe {
+            val addedLinks = AtomicInteger(0)
+            val matchedProviders = AtomicInteger(0)
+            val semaphore = Semaphore(4)
+
+            withContext(Dispatchers.IO) {
+                coroutineScope {
+                    candidates.map { otherApi ->
+                        async {
+                            semaphore.withPermit {
+                                withTimeoutOrNull(12_000L) {
+                                    runCatching {
+                                        val repo = APIRepository(otherApi)
+
+                                        // 1. Try direct Sync ID lookup first (Nuvio-style)
+                                        var targetUrl: String? = null
+                                        if (imdbId != null && SyncIdName.Imdb in otherApi.supportedSyncNames) {
+                                            targetUrl = otherApi.getLoadUrl(SyncIdName.Imdb, imdbId)
+                                        }
+                                        if (targetUrl == null && malId != null && SyncIdName.MyAnimeList in otherApi.supportedSyncNames) {
+                                            targetUrl = otherApi.getLoadUrl(SyncIdName.MyAnimeList, malId)
+                                        }
+                                        if (targetUrl == null && aniListId != null && SyncIdName.Anilist in otherApi.supportedSyncNames) {
+                                            targetUrl = otherApi.getLoadUrl(SyncIdName.Anilist, aniListId)
+                                        }
+                                        val usedSyncId = targetUrl != null
+
+                                        // 2. Fallback to title search when Sync ID isn't supported
+                                        if (targetUrl == null) {
+                                            val searchRes = repo.search(title, 1)
+                                            if (searchRes is Resource.Success) {
+                                                targetUrl = pickBestMatch(
+                                                    results = searchRes.value.items,
+                                                    title = title,
+                                                    tvType = tvType,
+                                                    year = targetYear,
+                                                )?.url
+                                            }
+                                        }
+                                        val resolvedUrl = targetUrl ?: return@runCatching
+
+                                        // 3. Load detail & resolve movie or matching episode dataUrl
+                                        val loadRes = repo.load(resolvedUrl) as? Resource.Success ?: return@runCatching
+                                        val loaded = loadRes.value
+                                        val dataUrl: String? = when (loaded) {
+                                            is MovieLoadResponse -> loaded.dataUrl
+                                            is TvSeriesLoadResponse -> {
+                                                loaded.episodes.firstOrNull { ep ->
+                                                    (targetSeason == null || ep.season == null || ep.season == targetSeason) &&
+                                                        (targetEpisode == null || ep.episode == targetEpisode)
+                                                }?.data
+                                            }
+                                            is AnimeLoadResponse -> {
+                                                val epList = loaded.episodes[DubStatus.Subbed]?.takeIf { it.isNotEmpty() }
+                                                    ?: loaded.episodes.values.firstOrNull { it.isNotEmpty() }
+                                                epList?.firstOrNull { ep ->
+                                                    targetEpisode == null || ep.episode == targetEpisode
+                                                }?.data
+                                            }
+                                            else -> null
+                                        }
+                                        if (dataUrl.isNullOrBlank()) return@runCatching
+
+                                        // 4. Extract links & stream directly into VideoState.links
+                                        var providerCounted = false
+                                        repo.loadLinks(
+                                            data = dataUrl,
+                                            isCasting = false,
+                                            subtitleCallback = { file ->
+                                                val sub = PlayerSubtitleHelper.getSubtitleData(file)
+                                                if (isActive && isValidSubtitle(sub)) {
+                                                    modifyState { add(sub) }
+                                                }
+                                            },
+                                            callback = { link ->
+                                                if (isActive && link.url.isNotBlank()) {
+                                                    if (!providerCounted) {
+                                                        providerCounted = true
+                                                        matchedProviders.incrementAndGet()
+                                                    }
+                                                    addedLinks.incrementAndGet()
+                                                    Log.i(
+                                                        TAG,
+                                                        "CrossProvider[${otherApi.name}] (${if (usedSyncId) "ID" else "Search"}): ${link.name} (${link.quality})"
+                                                    )
+                                                    linkProviderMap[link.url] = otherApi.name
+                                                    modifyState { add(link to null) }
+                                                }
+                                            },
+                                        )
+                                    }.onFailure { err ->
+                                        Log.w(TAG, "CrossProvider[${otherApi.name}] failed: ${err.message}")
+                                    }
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+
+            val totalAdded = addedLinks.get()
+            val totalProviders = matchedProviders.get()
+            val summary = if (totalAdded > 0) {
+                "Added $totalAdded sources from $totalProviders providers"
+            } else {
+                "No extra sources found across ${candidates.size} providers"
+            }
+            _otherProvidersStatus.postValue(false to summary)
+        }
+    }
+
+    private fun pickBestMatch(
+        results: List<SearchResponse>,
+        title: String,
+        tvType: TvType?,
+        year: Int?,
+    ): SearchResponse? {
+        if (results.isEmpty()) return null
+        val normTarget = title.lowercase().replace(Regex("[^a-z0-9]"), "")
+        return results.maxByOrNull { item ->
+            var score = 0
+            val normItem = item.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+            if (normItem == normTarget) score += 100
+            else if (normItem.contains(normTarget) || normTarget.contains(normItem)) score += 40
+            if (tvType != null && item.type == tvType) score += 25
+            if (year != null && item is com.lagradost.cloudstream3.SearchResponse) {
+                // Prefer same type/exact match
+            }
+            score
+        }?.takeIf { best ->
+            val normItem = best.name.lowercase().replace(Regex("[^a-z0-9]"), "")
+            normItem == normTarget || normItem.contains(normTarget) || normTarget.contains(normItem)
         }
     }
 }

@@ -35,6 +35,7 @@ internal object CloudStreamPalette {
     val Ongoing = Color(0xFFF53B66)
 
     val DarkPrimaryGrayBg = Color(0xFF2B2C30)
+    val DarkElevatedSurface = Color(0xFF38393E)
     val DarkBlackBg = Color(0xFF111111)
     val DarkIconGrayBg = Color(0xFF1C1C20)
     val DarkBoxItemBg = Color(0xFF161616)
@@ -42,9 +43,18 @@ internal object CloudStreamPalette {
     val DarkGrayText = Color(0xFF9BA0A4)
     val DarkIcon = Color(0xFF9BA0A6)
 
+    // Semantic Status & Overlays
+    val Success = Color(0xFF48E484)
+    val Error = Color(0xFFEA596E)
+    val Warning = Color(0xFFFF9800)
+    val Info = Color(0xFF3B65F5)
+    val Scrim = Color(0x99000000)
+    val PlayerScrim = Color(0xCC000000)
+
     // Amoled
     val AmoledBlack = Color(0xFF000000)
     val AmoledNearBlack = Color(0xFF121212)
+    val AmoledElevatedSurface = Color(0xFF141416)
 
     // Light
     val LightPrimaryGrayBg = Color(0xFFF1F1F1)

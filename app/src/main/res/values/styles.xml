@@ -497,7 +497,7 @@
 
     <style name="PreferenceTheme" parent="@style/AppTheme" />
 
-    <style name="Theme.AlertDialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="Theme.AlertDialog" parent="ThemeOverlay.Material3.Dialog.Alert">
         <item name="android:windowMinWidthMajor">@dimen/abc_dialog_min_width_major</item>
         <item name="android:windowMinWidthMinor">@dimen/abc_dialog_min_width_minor</item>
         <item name="android:windowBackground">@drawable/dialog__window_background</item>
@@ -518,7 +518,7 @@
         <item name="android:fontFamily">@font/google_sans</item>
     </style>
 
-    <style name="AppButtonStyle" parent="android:Widget.Holo.Button">
+    <style name="AppButtonStyle" parent="Widget.Material3.Button">
         <item name="android:fontFamily">@font/google_sans</item>
     </style>
 
@@ -539,11 +539,11 @@
            <item name="android:paddingEnd">5dp</item>-->
     </style>
 
-    <style name="AppMaterialButtonStyle" parent="Widget.MaterialComponents.Button">
+    <style name="AppMaterialButtonStyle" parent="Widget.Material3.Button">
         <item name="android:fontFamily">@font/google_sans</item>
     </style>
 
-    <style name="Theme.Widget.Tabs" parent="Widget.MaterialComponents.TabLayout.Colored">
+    <style name="Theme.Widget.Tabs" parent="Widget.Material3.TabLayout">
         <!--<item name="tabGravity">center</item>
         <item name="backgroundTint">@color/transparent</item>
         <item name="tabIndicator">@drawable/tab_selector</item>
@@ -577,7 +577,7 @@
         <item name="android:windowBackground">@drawable/dialog__window_background</item>
     </style>
 
-    <style name="AlertDialogCustomTransparent" parent="Theme.AppCompat.Dialog.Alert">
+    <style name="AlertDialogCustomTransparent" parent="ThemeOverlay.Material3.Dialog.Alert">
         <item name="android:windowBackground">@color/transparent</item>
     </style>
 
@@ -609,7 +609,7 @@
         <item name="android:windowMinWidthMinor">95%</item> <!-- 95% -->
     </style>
 
-    <style name="AlertDialogCustomBlack" parent="Theme.AppCompat.Dialog.Alert">
+    <style name="AlertDialogCustomBlack" parent="ThemeOverlay.Material3.Dialog.Alert">
         <item name="android:windowBackground">?attr/primaryBlackBackground</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">match_parent</item>
@@ -734,7 +734,7 @@
         <item name="android:insetBottom">@dimen/dialog_buttons_inset</item>
     </style>
 
-    <style name="BlackLabel" parent="@style/Widget.MaterialComponents.Tooltip">
+    <style name="BlackLabel" parent="@style/Widget.Material3.Tooltip">
         <item name="backgroundTint">?attr/iconGrayBackground</item>
         <item name="android:textColor">?attr/textColor</item>
     </style>
@@ -909,7 +909,7 @@
         <item name="strokeColor">@color/toggle_button_outline</item>
     </style>
 
-    <style name="Tag" parent="Widget.MaterialComponents.Button.OutlinedButton">
+    <style name="Tag" parent="Widget.Material3.Button.OutlinedButton">
         <item name="strokeColor">@color/tag_stroke_color</item>
     </style>
 

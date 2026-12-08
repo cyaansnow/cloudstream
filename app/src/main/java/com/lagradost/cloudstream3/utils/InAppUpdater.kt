@@ -279,32 +279,29 @@ object InAppUpdater {
                     packageManager.getPackageInfo(it, 0)
                 }
 
-                val builder = AlertDialog.Builder(this, R.style.AlertDialogCustom)
-                builder.setTitle(
-                    getString(R.string.new_update_format).format(
-                        currentVersion?.versionName, update.updateVersion
-                    )
-                )
-
                 val logRegex = Regex("\\[(.*?)]\\((.*?)\\)")
                 val sanitizedChangelog = update.changelog?.replace(logRegex) { matchResult ->
                     matchResult.groupValues[1]
-                } // Sanitized because it looks cluttered
+                }.orEmpty()
 
-                builder.setMessage(sanitizedChangelog)
-                builder.apply {
-                    setPositiveButton(R.string.update) { _, _ ->
-                        // Forcefully start any delayed installations
-                        if (ApkInstaller.delayedInstaller?.startInstallation() == true) return@setPositiveButton
+                ComposeUtilityDialogs.showConfirmGlassDialog(
+                    context = this,
+                    title = getString(R.string.new_update_format).format(
+                        currentVersion?.versionName, update.updateVersion
+                    ),
+                    message = sanitizedChangelog,
+                    positiveText = getString(R.string.update),
+                    negativeText = getString(R.string.cancel),
+                    neutralText = if (checkAutoUpdate) getString(R.string.skip_update) else null,
+                    onPositive = {
+                        if (ApkInstaller.delayedInstaller?.startInstallation() == true) return@showConfirmGlassDialog
 
                         showToast(R.string.download_started, Toast.LENGTH_LONG)
 
-                        // Check if the setting hasn't been changed
                         if (settingsManager.getInt(
                                 getString(R.string.apk_installer_key), -1
                             ) == -1
                         ) {
-                            // Set to legacy installer if using MIUI
                             if (isMiUi()) {
                                 settingsManager.edit {
                                     putInt(getString(R.string.apk_installer_key), 1)
@@ -317,7 +314,6 @@ object InAppUpdater {
                         )
 
                         when (currentInstaller) {
-                            // New method
                             0 -> {
                                 val intent = PackageInstallerService.Companion.getIntent(
                                     this@runAutoUpdate, update.updateURL
@@ -326,7 +322,6 @@ object InAppUpdater {
                                     this@runAutoUpdate, intent
                                 )
                             }
-                            // Legacy
                             1 -> {
                                 ioSafe {
                                     if (!downloadUpdate(update.updateURL)) {
@@ -339,21 +334,19 @@ object InAppUpdater {
                                 }
                             }
                         }
-                    }
-
-                    setNegativeButton(R.string.cancel) { _, _ -> }
-
-                    if (checkAutoUpdate) {
-                        setNeutralButton(R.string.skip_update) { _, _ ->
+                    },
+                    onNeutral = if (checkAutoUpdate) {
+                        {
                             settingsManager.edit {
                                 putString(
                                     getString(R.string.skip_update_key), update.updateNodeId ?: ""
                                 )
                             }
                         }
-                    }
-                }
-                builder.show().setDefaultFocus()
+                    } else {
+                        null
+                    },
+                )
             }
         }
         return true

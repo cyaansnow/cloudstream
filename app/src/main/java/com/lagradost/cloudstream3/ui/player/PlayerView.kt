@@ -183,6 +183,7 @@ class PlayerView @JvmOverloads constructor(
     var playerPausePlayHolderHolder: FrameLayout? = null
     var playerPausePlay: ImageView? = null
     var playerBuffering: ProgressBar? = null
+    var hideXmlBuffering: Boolean = false
     /** The Media3/ExoPlayer [androidx.media3.ui.PlayerView] widget. */
     var exoPlayerView: androidx.media3.ui.PlayerView? = null
     var piphide: FrameLayout? = null
@@ -579,7 +580,7 @@ class PlayerView @JvmOverloads constructor(
 
         if (isBuffering) {
             playerPausePlayHolderHolder?.isVisible = false
-            playerBuffering?.isVisible = true
+            playerBuffering?.isVisible = !hideXmlBuffering
         } else {
             playerPausePlayHolderHolder?.isVisible = true
             playerBuffering?.isVisible = false

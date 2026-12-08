@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,8 +21,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.lagradost.cloudstream4.compose.components.glassSurface
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.no_results_found
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.mihon.presentation.secondaryItemAlpha
 import com.mihon.presentation.settings.widget.TextPreferenceWidget
 import kotlinx.collections.immutable.ImmutableList
@@ -145,11 +148,17 @@ fun <T> SettingSearchResults(
             }
 
             else -> {
+                val isTv = CloudStreamTheme.isTv
+                val colors = CloudStreamTheme.colors
+                val spacing = CloudStreamTheme.spacing
+                val cardShape = CloudStreamTheme.shapes.card
                 Column(
                     modifier = Modifier
                         .nestedScroll(nestedScrollConnection)
+                        .padding(horizontal = spacing.screenHorizontal(isTv))
+                        .glassSurface(shape = cardShape),
                 ) {
-                    it.forEach { item ->
+                    it.forEachIndexed { idx, item ->
                         TextPreferenceWidget(
                             title = item.title,
                             subtitle = item.breadcrumbs,
@@ -157,6 +166,13 @@ fun <T> SettingSearchResults(
                                 onItemClick(item)
                             }
                         )
+                        if (idx < it.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = colors.border,
+                                modifier = Modifier.padding(horizontal = spacing.md),
+                            )
+                        }
                     }
                 }
             }

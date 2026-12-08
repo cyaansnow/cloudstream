@@ -5,19 +5,22 @@ import android.content.ActivityNotFoundException
 import android.os.Bundle
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -25,6 +28,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -82,9 +87,11 @@ import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream4.compose.Screen
 import com.lagradost.cloudstream4.compose.TV
 import com.lagradost.cloudstream4.compose.circleBorder
-import com.lagradost.cloudstream4.compose.focusOutline
+import com.lagradost.cloudstream4.compose.components.glassSurface
 import com.lagradost.cloudstream4.compose.isLayout
+import com.lagradost.cloudstream4.compose.tvFocus
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.mihon.material.padding
 import com.mihon.presentation.settings.SearchableSettings
 import com.mihon.presentation.settings.SettingSearchResults
@@ -219,9 +226,18 @@ object SettingsFragmentScreen : Screen {
             }
         }
 
-        Scaffold { _ ->
+        val isTv = CloudStreamTheme.isTv
+        val colors = CloudStreamTheme.colors
+        val spacing = CloudStreamTheme.spacing
+        val cardShape = CloudStreamTheme.shapes.card
+
+        Scaffold(containerColor = colors.background) { _ ->
             Column(modifier = Modifier.verticalScroll(outerListState)) {
-                Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
+                Spacer(
+                    modifier = Modifier.height(
+                        if (isTv) spacing.tvOverscanVertical else spacing.md
+                    )
+                )
 
                 val default = DataStoreHelper.getDefaultAccount(
                     LocalContext.current
@@ -232,9 +248,15 @@ object SettingsFragmentScreen : Screen {
                 }
 
                 Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .focusOutline()
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.screenHorizontal(isTv))
+                        .tvFocus(
+                            shape = cardShape,
+                            focusedScale = if (isTv) 1.02f else 1.0f,
+                        )
+                        .glassSurface(shape = cardShape)
                         .clickable {
                             activity.navigate(
                                 R.id.accountSelectActivity,
@@ -242,8 +264,8 @@ object SettingsFragmentScreen : Screen {
                             )
                         }
                         .padding(
-                            vertical = MaterialTheme.padding.large,
-                            horizontal = MaterialTheme.padding.medium
+                            vertical = spacing.md,
+                            horizontal = spacing.md
                         )
                 ) {
                     val image =
@@ -253,25 +275,33 @@ object SettingsFragmentScreen : Screen {
                     AsyncImage(
                         contentScale = ContentScale.Crop,
                         model = image,
-                        modifier = Modifier.circleBorder(50.dp),
+                        modifier = Modifier.circleBorder(52.dp),
                         contentDescription = null,
                     )
-                    Spacer(modifier = Modifier.width(MaterialTheme.padding.medium))
-                    Column {
+                    Spacer(modifier = Modifier.width(spacing.md))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = account.name,
                             style = MaterialTheme.typography.titleLarge,
+                            color = colors.onBackground,
                         )
                         Text(
                             text = stringResource(R.string.title_settings),
                             style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
                         )
                     }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
+                Spacer(modifier = Modifier.height(spacing.md))
                 SettingsSearch(textFieldState = textFieldState)
-                Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
+                Spacer(modifier = Modifier.height(spacing.md))
 
                 SettingSearchResults(
                     nestedScrollConnection = parentFirstScrollConnection,
@@ -285,10 +315,32 @@ object SettingsFragmentScreen : Screen {
                             modifier = Modifier
                                 .nestedScroll(parentFirstScrollConnection)
                         ) {
-                            screens.forEach { settingsTab ->
-                                SettingsTab(settingsTab)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.screenHorizontal(isTv))
+                                    .glassSurface(shape = cardShape),
+                            ) {
+                                screens.forEachIndexed { idx, settingsTab ->
+                                    SettingsTab(settingsTab)
+                                    if (idx < screens.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = 1.dp,
+                                            color = colors.border,
+                                            modifier = Modifier.padding(horizontal = spacing.md),
+                                        )
+                                    }
+                                }
                             }
+                            Spacer(modifier = Modifier.height(spacing.md))
                             BuildStamp()
+                            val navBarBottom =
+                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            Spacer(
+                                modifier = Modifier.height(
+                                    if (isTv) spacing.tvOverscanVertical else navBarBottom + 96.dp
+                                )
+                            )
                         }
                     })
 
@@ -313,10 +365,12 @@ object SettingsFragmentScreen : Screen {
     fun SettingsSearch(textFieldState: TextFieldState) {
         var hasFocus by remember { mutableStateOf(false) }
         var isWritable by remember { mutableStateOf(false) }
-        val focusProgress by animateFloatAsState(targetValue = if (hasFocus) 1.0f else 0.0f)
         val focusManager = LocalFocusManager.current
         val focusRequester = remember { FocusRequester() }
-        val isTv = isLayout(TV)
+        val isTv = isLayout(TV) || CloudStreamTheme.isTv
+        val colors = CloudStreamTheme.colors
+        val spacing = CloudStreamTheme.spacing
+        val searchShape = CloudStreamTheme.shapes.pill
         TextField(
             state = textFieldState,
             keyboardOptions = KeyboardOptions.Default.copy(
@@ -333,8 +387,13 @@ object SettingsFragmentScreen : Screen {
             lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp - 12.dp * focusProgress)
-                .focusOutline(enabled = isTv, CircleShape)
+                .padding(horizontal = spacing.screenHorizontal(isTv))
+                .tvFocus(
+                    enabled = isTv,
+                    shape = searchShape,
+                    focusedScale = 1.02f,
+                )
+                .glassSurface(shape = searchShape, alpha = 0.78f)
                 .onFocusChanged { newFocus ->
                     hasFocus = newFocus.hasFocus
                     /** Loss of focus -> readonly */
@@ -361,19 +420,21 @@ object SettingsFragmentScreen : Screen {
             placeholder = {
                 Text(text = stringResource(R.string.search_hint))
             },
-            shape = CircleShape,
+            shape = searchShape,
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedLeadingIconColor = MaterialTheme.colorScheme.onBackground,
-                unfocusedTrailingIconColor = MaterialTheme.colorScheme.onBackground,
-                focusedTrailingIconColor = MaterialTheme.colorScheme.onBackground,
-                focusedLeadingIconColor = MaterialTheme.colorScheme.onBackground,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                unfocusedLeadingIconColor = colors.onSurfaceVariant,
+                unfocusedTrailingIconColor = colors.onSurfaceVariant,
+                focusedTrailingIconColor = colors.onBackground,
+                focusedLeadingIconColor = colors.onBackground,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
-                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                cursorColor = MaterialTheme.colorScheme.onBackground,
+                focusedPlaceholderColor = colors.onSurfaceVariant,
+                unfocusedPlaceholderColor = colors.onSurfaceVariant,
+                focusedTextColor = colors.onBackground,
+                unfocusedTextColor = colors.onBackground,
+                cursorColor = colors.primary,
             ),
             leadingIcon = {
                 Crossfade(
@@ -458,13 +519,23 @@ object SettingsFragmentScreen : Screen {
             commitHash to buildTimestamp
         }
 
+        val isTv = CloudStreamTheme.isTv
+        val colors = CloudStreamTheme.colors
+        val spacing = CloudStreamTheme.spacing
+        val cardShape = CloudStreamTheme.shapes.pill
+
         Row(
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .focusOutline()
+                .padding(horizontal = spacing.screenHorizontal(isTv))
+                .height(44.dp)
+                .tvFocus(
+                    shape = cardShape,
+                    focusedScale = if (isTv) 1.02f else 1.0f,
+                )
+                .glassSurface(shape = cardShape, alpha = 0.65f)
                 .clickable {
                     clipboardHelper(
                         txt(R.string.extension_version),
@@ -472,7 +543,9 @@ object SettingsFragmentScreen : Screen {
                     )
                 },
         ) {
-            ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+            ProvideTextStyle(
+                MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant)
+            ) {
                 Text(text = BuildConfig.VERSION_NAME)
                 if (commitHash != "") {
                     Text("•")

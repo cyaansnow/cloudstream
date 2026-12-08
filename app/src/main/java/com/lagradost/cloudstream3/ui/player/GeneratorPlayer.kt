@@ -59,7 +59,64 @@ import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.amap
-import com.lagradost.cloudstream3.databinding.DialogOnlineSubtitlesBinding
+import android.graphics.drawable.ColorDrawable
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
+import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
+import com.lagradost.cloudstream4.compose.components.AppButton
+import com.lagradost.cloudstream4.compose.components.AppButtonStyle
+import com.lagradost.cloudstream4.compose.components.AppIconButton
+import com.lagradost.cloudstream4.compose.components.GlassSurface
+import com.lagradost.cloudstream4.compose.tvFocus
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream3.databinding.FragmentPlayerBinding
 import com.lagradost.cloudstream3.databinding.PlayerSelectSourceAndSubsBinding
 import com.lagradost.cloudstream3.databinding.PlayerSelectTracksBinding
@@ -88,6 +145,7 @@ import com.lagradost.cloudstream3.ui.result.ACTION_CLICK_DEFAULT
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
+import com.lagradost.cloudstream3.ui.result.getDisplayPosition
 import com.lagradost.cloudstream3.ui.result.ResultFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
@@ -128,6 +186,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.showProgress
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.downloader.DownloadUtils.getImageBitmapFromUrl
 import com.lagradost.cloudstream3.utils.setText
+import kotlinx.coroutines.flow.update
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import com.lagradost.safefile.SafeFile
@@ -225,8 +284,10 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun onTracksInfoChanged() {
         val tracks = player.getVideoTracks()
-        playerBinding?.playerTracksBtt?.isVisible =
-            tracks.allVideoTracks.size > 1 || tracks.allAudioTracks.size > 1
+        playerBinding?.playerTracksBtt?.isGone = true
+        overlayState.update {
+            it.copy(hasAudioTracks = true)
+        }
         // Only set the preferred language if it is available.
         // Otherwise, it may give some users audio track init failed!
         if (tracks.allAudioTracks.any { it.language == preferredAudioTrackLanguage }) {
@@ -594,260 +655,165 @@ class GeneratorPlayer : FullScreenPlayer() {
     ) {
         val providers = subsProviders.toList()
         val isSingleProvider = subsProviders.size == 1
-
-        val dialog = Dialog(context, R.style.DialogFullscreenPlayer)
-        val binding =
-            DialogOnlineSubtitlesBinding.inflate(LayoutInflater.from(context), null, false)
-        dialog.setContentView(binding.root)
-        fixSystemBarsPadding(binding.root)
-
-        var currentSubtitles: List<AbstractSubtitleEntities.SubtitleEntity> = emptyList()
-        var currentSubtitle: AbstractSubtitleEntities.SubtitleEntity? = null
-
-        val layout = R.layout.sort_bottom_single_choice_double_text
-        val arrayAdapter =
-            object : ArrayAdapter<AbstractSubtitleEntities.SubtitleEntity>(dialog.context, layout) {
-                fun setHearingImpairedIcon(
-                    imageViewEnd: ImageView?, position: Int
-                ) {
-                    if (imageViewEnd == null) return
-                    val isHearingImpaired =
-                        currentSubtitles.getOrNull(position)?.isHearingImpaired ?: false
-
-                    val drawableEnd = if (isHearingImpaired) {
-                        ContextCompat.getDrawable(
-                            context, R.drawable.ic_baseline_hearing_24
-                        )?.apply {
-                            setTint(
-                                ContextCompat.getColor(
-                                    context, R.color.textColor
-                                )
-                            )
-                        }
-                    } else null
-
-                    imageViewEnd.setImageDrawable(drawableEnd)
-                }
-
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val view = convertView ?: LayoutInflater.from(context).inflate(layout, null)
-
-                    val item = getItem(position)
-
-                    val mainTextView = view.findViewById<TextView>(R.id.main_text)
-                    val secondaryTextView = view.findViewById<TextView>(R.id.secondary_text)
-                    val drawableEnd = view.findViewById<ImageView>(R.id.drawable_end)
-
-                    mainTextView?.text = item?.let { getName(it, false) }
-
-                    val language =
-                        item?.let { fromTagToLanguageName(it.lang) ?: it.lang } ?: ""
-                    val providerSuffix =
-                        if (isSingleProvider || item == null) "" else " · ${item.source}"
-                    @SuppressLint("SetTextI18n")
-                    secondaryTextView?.text = language + providerSuffix
-
-                    setHearingImpairedIcon(drawableEnd, position)
-                    return view
-                }
-            }
-
-        dialog.show()
-        binding.cancelBtt.setOnClickListener {
-            dialog.dismissSafe()
-        }
-
-        binding.subtitleAdapter.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-        binding.subtitleAdapter.adapter = arrayAdapter
-
-        binding.subtitleAdapter.setOnItemClickListener { _, _, position, _ ->
-            currentSubtitle = currentSubtitles.getOrNull(position) ?: return@setOnItemClickListener
-        }
-
-        var currentLanguageTagIETF: String = getAutoSelectLanguageTagIETF()
-
-
-        fun setSubtitlesList(list: List<AbstractSubtitleEntities.SubtitleEntity>) {
-            currentSubtitles = list
-            arrayAdapter.clear()
-            arrayAdapter.addAll(currentSubtitles)
-        }
-
         val currentTempMeta = getMetaData()
 
-        // bruh idk why it is not correct
-        val color =
-            ColorStateList.valueOf(context.colorFromAttribute(androidx.appcompat.R.attr.colorAccent))
-        binding.searchLoadingBar.progressTintList = color
-        binding.searchLoadingBar.indeterminateTintList = color
-
-        observeNullable(viewModel.currentSubtitleYear) {
-            // When year is changed search again
-            binding.subtitlesSearch.setQuery(binding.subtitlesSearch.query, true)
-            binding.yearBtt.text = it?.toString() ?: txt(R.string.none).asString(context)
-        }
-
-        binding.yearBtt.setOnClickListener {
-            val none = txt(R.string.none).asString(context)
-            val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-            val earliestYear = 1900
-
-            val years = (currentYear downTo earliestYear).toList()
-            val options = listOf(none) + years.map {
-                it.toString()
-            }
-
-            val selectedIndex = viewModel.currentSubtitleYear.value
-                ?.let {
-                    // + 1 since none also takes a space
-                    years.indexOf(it) + 1
-                }
-                ?.takeIf { it >= 0 } ?: 0
-
-            activity?.showDialog(
-                options,
-                selectedIndex,
-                txt(R.string.year).asString(context),
-                true, {
-                }, { index ->
-                    viewModel.setSubtitleYear(years.getOrNull(index - 1))
-                }
-            )
-        }
-
-        binding.subtitlesSearch.setOnQueryTextListener(object :
-            androidx.appcompat.widget.SearchView.OnQueryTextListener {
-            override fun onQueryTextSubmit(query: String?): Boolean {
-                binding.searchLoadingBar.show()
-                ioSafe {
-                    val search =
-                        SubtitleSearch(
-                            query = query ?: return@ioSafe,
-                            imdbId = loadResponse?.getImdbId(),
-                            tmdbId = loadResponse?.getTMDbId()?.toInt(),
-                            malId = loadResponse?.getMalId()?.toInt(),
-                            aniListId = loadResponse?.getAniListId()?.toInt(),
-                            epNumber = currentTempMeta.episode,
-                            seasonNumber = currentTempMeta.season,
-                            lang = currentLanguageTagIETF.ifBlank { null },
-                            year = viewModel.currentSubtitleYear.value
-                        )
-
-                    // TODO Make ui a lot better, like search with tabs
-                    val results = providers.amap {
-                        when (val response = Resource.fromResult(it.search(search))) {
-                            is Resource.Success -> {
-                                response.value
-                            }
-
-                            is Resource.Loading -> {
-                                emptyList()
-                            }
-
-                            is Resource.Failure -> {
-                                showToast(response.errorString)
-                                emptyList()
-                            }
-                        }
-                    }
-                    val max = results.maxOfOrNull { it.size } ?: return@ioSafe
-
-                    // very ugly
-                    val items = ArrayList<AbstractSubtitleEntities.SubtitleEntity>()
-                    val arrays = results.size
-                    for (index in 0 until max) {
-                        for (i in 0 until arrays) {
-                            items.add(results[i].getOrNull(index) ?: continue)
-                        }
-                    }
-
-                    // ugly ik
-                    activity?.runOnUiThread {
-                        setSubtitlesList(items)
-                        binding.searchLoadingBar.hide()
-                    }
-                }
-
-                return true
-            }
-
-            override fun onQueryTextChange(newText: String?): Boolean {
-                return true
-            }
-        })
-
-        binding.searchFilter.setOnClickListener { view ->
-            val languagesTagName =
-                languages
-                    .map { Pair(it.IETF_tag, it.nameNextToFlagEmoji()) }
-                    .sortedBy {
-                        it.second.substringAfter("\u00a0").lowercase()
-                    } // name ignoring flag emoji
-            val (langTagsIETF, langNames) = languagesTagName.unzip()
-
-            activity?.showDialog(
-                langNames,
-                langTagsIETF.indexOf(currentLanguageTagIETF),
-                view?.context?.getString(R.string.subs_subtitle_languages)
-                    ?: return@setOnClickListener,
-                true,
-                { }) { index ->
-                currentLanguageTagIETF = langTagsIETF[index]
-                binding.subtitlesSearch.setQuery(binding.subtitlesSearch.query, true)
+        val dialog = Dialog(context, android.R.style.Theme_Translucent_NoTitleBar)
+        val componentActivity = context.getActivity() as? ComponentActivity
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            if (componentActivity != null) {
+                decorView.setViewTreeLifecycleOwner(componentActivity)
+                decorView.setViewTreeViewModelStoreOwner(componentActivity)
+                decorView.setViewTreeSavedStateRegistryOwner(componentActivity)
             }
         }
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
 
-        binding.applyBtt.setOnClickListener {
-            val currentSubtitle = currentSubtitle
-            if (currentSubtitle == null) {
-                dialog.dismissSafe()
-                return@setOnClickListener
-            }
+        val subtitlesState = mutableStateOf<List<AbstractSubtitleEntities.SubtitleEntity>>(emptyList())
+        val selectedSubtitleState = mutableStateOf<AbstractSubtitleEntities.SubtitleEntity?>(null)
+        val isSearchingState = mutableStateOf(false)
+        val isDownloadingState = mutableStateOf(false)
+        val queryState = mutableStateOf(currentTempMeta.name ?: "")
+        val langTagState = mutableStateOf(getAutoSelectLanguageTagIETF())
+        val yearState = mutableStateOf(viewModel.currentSubtitleYear.value)
 
-            val api = providers.firstOrNull { it.idPrefix == currentSubtitle.idPrefix }
-            if (api == null) {
-                dialog.dismissSafe()
-                return@setOnClickListener
-            }
-
-            binding.applyBtt.showProgress()
+        fun performSearch(
+            query: String = queryState.value,
+            langTag: String = langTagState.value,
+            year: Int? = yearState.value,
+        ) {
+            isSearchingState.value = true
             ioSafe {
-                val apiResource =
-                    Resource.fromResult(api.resource(currentSubtitle))
-                binding.applyBtt.hideProgress()
-                when (apiResource) {
-                    is Resource.Success -> {
-                        val subtitles = apiResource.value.getSubtitles().map { resource ->
-                            SubtitleData(
-                                originalName = resource.name ?: getName(
-                                    currentSubtitle,
-                                    true
-                                ),
-                                nameSuffix = "",
-                                url = resource.url,
-                                origin = resource.origin,
-                                mimeType = resource.url.toSubtitleMimeType(),
-                                headers = currentSubtitle.headers,
-                                languageCode = currentSubtitle.lang
-                            )
-                        }
-                        if (subtitles.isEmpty()) {
-                            showToast(R.string.no_subtitles)
-                            return@ioSafe
-                        }
-                        dialog.dismissSafe()
-                        runOnMainThread {
-                            addAndSelectSubtitles(*subtitles.toTypedArray())
-                        }
-                    }
+                val search = SubtitleSearch(
+                    query = query,
+                    imdbId = loadResponse?.getImdbId(),
+                    tmdbId = loadResponse?.getTMDbId()?.toInt(),
+                    malId = loadResponse?.getMalId()?.toInt(),
+                    aniListId = loadResponse?.getAniListId()?.toInt(),
+                    epNumber = currentTempMeta.episode,
+                    seasonNumber = currentTempMeta.season,
+                    lang = langTag.ifBlank { null },
+                    year = year,
+                )
 
-                    is Resource.Failure -> {
-                        showToast(apiResource.errorString)
+                val results = providers.amap {
+                    when (val response = Resource.fromResult(it.search(search))) {
+                        is Resource.Success -> response.value
+                        is Resource.Loading -> emptyList()
+                        is Resource.Failure -> {
+                            showToast(response.errorString)
+                            emptyList()
+                        }
                     }
+                }
+                val max = results.maxOfOrNull { it.size } ?: run {
+                    activity?.runOnUiThread { isSearchingState.value = false }
+                    return@ioSafe
+                }
 
-                    is Resource.Loading -> {
-                        // not possible
+                val items = ArrayList<AbstractSubtitleEntities.SubtitleEntity>()
+                val arrays = results.size
+                for (index in 0 until max) {
+                    for (i in 0 until arrays) {
+                        items.add(results[i].getOrNull(index) ?: continue)
                     }
+                }
+
+                activity?.runOnUiThread {
+                    subtitlesState.value = items
+                    isSearchingState.value = false
+                }
+            }
+        }
+
+        observeNullable(viewModel.currentSubtitleYear) { newYear ->
+            yearState.value = newYear
+            performSearch(query = queryState.value, langTag = langTagState.value, year = newYear)
+        }
+
+        val composeView = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            if (componentActivity != null) {
+                setViewTreeLifecycleOwner(componentActivity)
+                setViewTreeViewModelStoreOwner(componentActivity)
+                setViewTreeSavedStateRegistryOwner(componentActivity)
+            }
+            setContent {
+                CloudStreamThemeAppSettings {
+                    val query by queryState
+                    val langTag by langTagState
+                    val selectedYear by yearState
+                    val subtitles by subtitlesState
+                    val selectedSubtitle by selectedSubtitleState
+                    val isSearching by isSearchingState
+                    val isDownloading by isDownloadingState
+
+                    OnlineSubtitlesGlassDialog(
+                        query = query,
+                        onQueryChange = { queryState.value = it },
+                        onSearch = { performSearch() },
+                        selectedYear = selectedYear,
+                        onSelectYear = { year -> viewModel.setSubtitleYear(year) },
+                        selectedLangTag = langTag,
+                        onSelectLangTag = { newTag ->
+                            langTagState.value = newTag
+                            performSearch(langTag = newTag)
+                        },
+                        subtitles = subtitles,
+                        selectedSubtitle = selectedSubtitle,
+                        onSelectSubtitle = { selectedSubtitleState.value = it },
+                        isSingleProvider = isSingleProvider,
+                        isSearching = isSearching,
+                        isDownloading = isDownloading,
+                        getDisplayName = { entity -> getName(entity, false) },
+                        onApply = {
+                            val chosen = selectedSubtitleState.value
+                            if (chosen == null) {
+                                dialog.dismissSafe()
+                                return@OnlineSubtitlesGlassDialog
+                            }
+                            val api = providers.firstOrNull { it.idPrefix == chosen.idPrefix }
+                            if (api == null) {
+                                dialog.dismissSafe()
+                                return@OnlineSubtitlesGlassDialog
+                            }
+
+                            isDownloadingState.value = true
+                            ioSafe {
+                                val apiResource = Resource.fromResult(api.resource(chosen))
+                                activity?.runOnUiThread { isDownloadingState.value = false }
+                                when (apiResource) {
+                                    is Resource.Success -> {
+                                        val downloaded = apiResource.value.getSubtitles().map { resource ->
+                                            SubtitleData(
+                                                originalName = resource.name ?: getName(chosen, true),
+                                                nameSuffix = "",
+                                                url = resource.url,
+                                                origin = resource.origin,
+                                                mimeType = resource.url.toSubtitleMimeType(),
+                                                headers = chosen.headers,
+                                                languageCode = chosen.lang,
+                                            )
+                                        }
+                                        if (downloaded.isEmpty()) {
+                                            showToast(R.string.no_subtitles)
+                                            return@ioSafe
+                                        }
+                                        dialog.dismissSafe()
+                                        runOnMainThread {
+                                            addAndSelectSubtitles(*downloaded.toTypedArray())
+                                        }
+                                    }
+                                    is Resource.Failure -> showToast(apiResource.errorString)
+                                    is Resource.Loading -> Unit
+                                }
+                            }
+                        },
+                        onDismiss = { dialog.dismissSafe() },
+                    )
                 }
             }
         }
@@ -855,11 +821,369 @@ class GeneratorPlayer : FullScreenPlayer() {
         dialog.setOnDismissListener {
             dismissCallback.invoke()
         }
-
+        dialog.setContentView(composeView)
         dialog.show()
-        binding.subtitlesSearch.setQuery(currentTempMeta.name, true)
-        //TODO: Set year text from currently loaded movie on Player
-        //dialog.subtitles_search_year?.setText(currentTempMeta.year)
+        performSearch()
+    }
+
+    @Composable
+    private fun OnlineSubtitlesGlassDialog(
+        query: String,
+        onQueryChange: (String) -> Unit,
+        onSearch: () -> Unit,
+        selectedYear: Int?,
+        onSelectYear: (Int?) -> Unit,
+        selectedLangTag: String,
+        onSelectLangTag: (String) -> Unit,
+        subtitles: List<AbstractSubtitleEntities.SubtitleEntity>,
+        selectedSubtitle: AbstractSubtitleEntities.SubtitleEntity?,
+        onSelectSubtitle: (AbstractSubtitleEntities.SubtitleEntity) -> Unit,
+        isSingleProvider: Boolean,
+        isSearching: Boolean,
+        isDownloading: Boolean,
+        getDisplayName: (AbstractSubtitleEntities.SubtitleEntity) -> String,
+        onApply: () -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        val colors = CloudStreamTheme.colors
+        val typography = MaterialTheme.typography
+        val spacing = CloudStreamTheme.spacing
+
+        var showYearPicker by remember { mutableStateOf(false) }
+        var showLangPicker by remember { mutableStateOf(false) }
+
+        val sortedLanguages = remember {
+            languages
+                .map { Pair(it.IETF_tag, it.nameNextToFlagEmoji()) }
+                .sortedBy { it.second.substringAfter("\u00a0").lowercase() }
+        }
+        val selectedLangDisplay = remember(selectedLangTag, sortedLanguages) {
+            sortedLanguages.firstOrNull { it.first == selectedLangTag }?.second
+                ?: fromTagToLanguageName(selectedLangTag)
+                ?: selectedLangTag
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(spacing.md),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlassSurface(
+                shape = CloudStreamTheme.shapes.sheet,
+                modifier = Modifier
+                    .widthIn(max = 580.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.88f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.search_hint),
+                                    color = colors.onSurfaceVariant,
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                            trailingIcon = {
+                                AppIconButton(onClick = onSearch) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.search_icon),
+                                        contentDescription = stringResource(R.string.search_hint),
+                                        tint = colors.onBackground,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = colors.onBackground,
+                                unfocusedTextColor = colors.onBackground,
+                                focusedBorderColor = colors.primary,
+                                unfocusedBorderColor = colors.onBackground.copy(alpha = 0.25f),
+                                cursorColor = colors.primary,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppButton(
+                            text = selectedYear?.toString() ?: stringResource(R.string.none),
+                            onClick = { showYearPicker = true },
+                            style = AppButtonStyle.Secondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AppButton(
+                            text = selectedLangDisplay.ifBlank { stringResource(R.string.subs_subtitle_languages) },
+                            onClick = { showLangPicker = true },
+                            style = AppButtonStyle.Secondary,
+                            modifier = Modifier.weight(1.4f),
+                        )
+                    }
+
+                    if (isSearching) {
+                        LinearProgressIndicator(
+                            color = colors.primary,
+                            trackColor = colors.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        items(subtitles) { item ->
+                            val isSelected = item == selectedSubtitle
+                            val language = fromTagToLanguageName(item.lang) ?: item.lang
+                            val providerSuffix = if (isSingleProvider) "" else " · ${item.source}"
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(CloudStreamTheme.shapes.card)
+                                    .tvFocus(focusedScale = 1.01f, shape = CloudStreamTheme.shapes.card)
+                                    .background(
+                                        if (isSelected) colors.primary.copy(alpha = 0.16f)
+                                        else colors.surfaceVariant.copy(alpha = 0.32f)
+                                    )
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                width = 1.dp,
+                                                color = colors.primary.copy(alpha = 0.65f),
+                                                shape = CloudStreamTheme.shapes.card,
+                                            )
+                                        } else Modifier
+                                    )
+                                    .clickable { onSelectSubtitle(item) }
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = getDisplayName(item),
+                                        style = typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) colors.primary else colors.onBackground,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = language + providerSuffix,
+                                        style = typography.labelMedium,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (item.isHearingImpaired) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_baseline_hearing_24),
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isDownloading) {
+                            CircularProgressIndicator(
+                                color = colors.primary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        AppButton(
+                            text = stringResource(R.string.sort_cancel),
+                            onClick = onDismiss,
+                            style = AppButtonStyle.Secondary,
+                        )
+                        AppButton(
+                            text = stringResource(R.string.sort_apply),
+                            onClick = onApply,
+                            enabled = !isDownloading,
+                            style = AppButtonStyle.Primary,
+                        )
+                    }
+                }
+            }
+
+            if (showYearPicker) {
+                val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
+                val years = remember(currentYear) { (currentYear downTo 1900).toList() }
+                OnlineSubFilterPickerOverlay(
+                    title = stringResource(R.string.year),
+                    items = listOf(null to stringResource(R.string.none)) + years.map { it to it.toString() },
+                    selectedItem = selectedYear,
+                    onSelect = {
+                        onSelectYear(it)
+                        showYearPicker = false
+                    },
+                    onDismiss = { showYearPicker = false },
+                )
+            }
+
+            if (showLangPicker) {
+                OnlineSubFilterPickerOverlay(
+                    title = stringResource(R.string.subs_subtitle_languages),
+                    items = sortedLanguages,
+                    selectedItem = selectedLangTag,
+                    onSelect = {
+                        onSelectLangTag(it)
+                        showLangPicker = false
+                    },
+                    onDismiss = { showLangPicker = false },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun <T> OnlineSubFilterPickerOverlay(
+        title: String,
+        items: List<Pair<T, String>>,
+        selectedItem: T,
+        onSelect: (T) -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        val colors = CloudStreamTheme.colors
+        val typography = MaterialTheme.typography
+        val spacing = CloudStreamTheme.spacing
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .padding(spacing.lg),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlassSurface(
+                shape = CloudStreamTheme.shapes.sheet,
+                modifier = Modifier
+                    .widthIn(max = 400.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.72f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    Text(
+                        text = title,
+                        style = typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onBackground,
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        items(items) { (value, label) ->
+                            val isSelected = value == selectedItem
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(CloudStreamTheme.shapes.card)
+                                    .tvFocus(focusedScale = 1.01f, shape = CloudStreamTheme.shapes.card)
+                                    .background(
+                                        if (isSelected) colors.primary.copy(alpha = 0.16f)
+                                        else colors.surfaceVariant.copy(alpha = 0.32f)
+                                    )
+                                    .clickable { onSelect(value) }
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) colors.primary else colors.onBackground,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_baseline_check_24),
+                                        contentDescription = null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        AppButton(
+                            text = stringResource(R.string.sort_close),
+                            onClick = onDismiss,
+                            style = AppButtonStyle.Secondary,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun openSubPicker() {
@@ -887,17 +1211,19 @@ class GeneratorPlayer : FullScreenPlayer() {
         val selectedSubtitle = subtitleData.first()
         viewModel.addSubtitles(subtitleData.toSet())
 
-        // this is used instead of observe(viewModel._currentSubs), because observe is too slow
-        player.setActiveSubtitles(viewModel.state.subtitles)
+        // Include the new subtitles directly so reloadPlayer sees them even before StateFlow emits
+        player.setActiveSubtitles(viewModel.state.subtitles + subtitleData.toSet())
+
+        // Set preferred subtitle BEFORE reloadPlayer so onRenderFirst applies it on the reloaded stream
+        setSubtitles(selectedSubtitle, false)
 
         // Save current time as to not reset player to 00:00
         player.saveData()
         player.reloadPlayer(ctx)
 
-        setSubtitles(selectedSubtitle, false)
-
         selectSourceDialog?.dismissSafe()
         selectSourceDialog = null
+        activeDialogState.value = null
 
         showToast(
             String.format(ctx.getString(R.string.player_loaded_subtitles), selectedSubtitle.name),
@@ -912,11 +1238,13 @@ class GeneratorPlayer : FullScreenPlayer() {
                 // It lies, it can be null if file manager quits.
                 if (uri == null) return@safe
                 val ctx = context ?: CloudStreamApp.context ?: return@safe
-                // RW perms for the path
-                ctx.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
+                // Only request READ permission (WRITE can throw SecurityException on read-only providers)
+                runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
 
                 val file = SafeFile.fromUri(ctx, uri)
                 val fileName = file?.name()
@@ -1009,552 +1337,299 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
 
-    override fun showMirrorsDialogue() {
+    private var buildSourcesDialogState: ((Int) -> PlayerDialogState.SourcesAndSubs)? = null
+
+    override fun showMirrorsDialogue() =
+        showMirrorsDialogueInternal(showSources = true, showSubtitles = true)
+
+    override fun showSourcesDialogue() =
+        showMirrorsDialogueInternal(showSources = true, showSubtitles = false)
+
+    override fun showSubtitlesDialogue() =
+        showMirrorsDialogueInternal(showSources = false, showSubtitles = true)
+
+    private fun showMirrorsDialogueInternal(
+        showSources: Boolean = true,
+        showSubtitles: Boolean = true,
+    ) {
         try {
             currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
-            //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
-            context?.let { ctx ->
-                val isPlaying = player.getIsPlaying()
-                player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+            val ctx = context ?: return
+            val isPlaying = player.getIsPlaying()
+            player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+            isShowing = false
+            syncOverlayState()
+
+            fun resumeIfNeeded() {
+                if (isPlaying) {
+                    player.handleEvent(CSPlayerEvent.Play)
+                }
+                activity?.hideSystemUI()
+            }
+
+            fun closeDialog(resume: Boolean = true) {
+                buildSourcesDialogState = null
+                activeDialogState.value = null
+                if (resume) resumeIfNeeded()
+            }
+
+            fun buildState(qualityProfile: Int): PlayerDialogState.SourcesAndSubs {
+                currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
                 val currentSubtitles = sortSubs(viewModel.state.subtitles)
-
-                val sourceDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
-                val binding =
-                    PlayerSelectSourceAndSubsBinding.inflate(LayoutInflater.from(ctx), null, false)
-                sourceDialog.setContentView(binding.root)
-
-                fixSystemBarsPadding(binding.root)
-                selectSourceDialog = sourceDialog
-
-                sourceDialog.show()
-                val providerList = binding.sortProviders
-                val subtitleList = binding.sortSubtitles
-                val subtitleOptionList = binding.sortSubtitlesOptions
-
-                val loadFromFileFooter: TextView =
-                    layoutInflater.inflate(R.layout.sort_bottom_footer_add_choice, null) as TextView
-
-                loadFromFileFooter.text = ctx.getString(R.string.player_load_subtitles)
-                loadFromFileFooter.setOnClickListener {
-                    openSubPicker()
-                }
-                subtitleList.addFooterView(loadFromFileFooter)
-
-                var shouldDismiss = true
-
-                binding.subtitleSettingsBtt.setOnClickListener {
-                    safe {
-                        val subtitlesFragment = SubtitlesFragmentDialog2()
-                        subtitlesFragment.systemBarsAddPadding = true
-                        subtitlesFragment.show(this.parentFragmentManager, "SubtitleSettings")
-                    }
-                }
-
-                fun dismiss() {
-                    if (isPlaying) {
-                        player.handleEvent(CSPlayerEvent.Play)
-                    }
-                    activity?.hideSystemUI()
-                }
-
-                if (subsProvidersIsActive) {
-                    val currentLoadResponse = viewModel.state.generatorState?.response
-
-                    val loadFromOpenSubsFooter: TextView = layoutInflater.inflate(
-                        R.layout.sort_bottom_footer_add_choice, null
-                    ) as TextView
-
-                    loadFromOpenSubsFooter.text =
-                        ctx.getString(R.string.player_load_subtitles_online)
-
-                    loadFromOpenSubsFooter.setOnClickListener {
-                        shouldDismiss = false
-                        sourceDialog.dismissSafe(activity)
-                        selectSourceDialog = null
-                        openOnlineSubPicker(it.context, currentLoadResponse) {
-                            dismiss()
-                        }
-                    }
-                    subtitleList.addFooterView(loadFromOpenSubsFooter)
-
-                    // subs from 1 button here
-                    val metadata = getMetaData()
-                    val queryName = metadata.name ?: currentLoadResponse?.name
-                    if (queryName != null) {
-                        val currentLanguageTagIETF: String = getAutoSelectLanguageTagIETF()
-                        val loadFromFirstSubsFooter: TextView = layoutInflater.inflate(
-                            R.layout.sort_bottom_footer_add_choice, null
-                        ) as TextView
-
-                        loadFromFirstSubsFooter.text =
-                            ctx.getString(R.string.player_load_one_subtitle_online)
-
-                        loadFromFirstSubsFooter.setOnClickListener {
-                            sourceDialog.dismissSafe(activity)
-                            selectSourceDialog = null
-                            showToast(R.string.loading)
-                            addFirstSub(
-                                SubtitleSearch(
-                                    query = queryName,
-                                    imdbId = currentLoadResponse?.getImdbId(),
-                                    tmdbId = currentLoadResponse?.getTMDbId()?.toInt(),
-                                    malId = currentLoadResponse?.getMalId()?.toInt(),
-                                    aniListId = currentLoadResponse?.getAniListId()?.toInt(),
-                                    epNumber = metadata.episode,
-                                    seasonNumber = metadata.season,
-                                    lang = currentLanguageTagIETF.ifBlank { null },
-                                    year = viewModel.currentSubtitleYear.value
-                                )
-                            )
-                        }
-                        subtitleList.addFooterView(loadFromFirstSubsFooter)
-                    }
-                }
-
-                var sourceIndex = 0
-                var startSource = 0
-                // Filtered and sorted links
-                var currentHiddenFooter: View? = null
-                var filteredLinks: List<DisplayLink> = emptyList()
-
-                fun refreshLinks(qualityProfile: Int) {
-                    val currentLinkUsed = currentSelectedLink
-                    // Always display current linkFooter
-                    val sortedLinks = viewModel.state.sortLinks(qualityProfile)
-
-                    filteredLinks =
-                        sortedLinks.filter { it.shouldUseLink || it.link == currentLinkUsed }
-
-                    if (sortedLinks.isEmpty()) {
-                        sourceDialog.findViewById<LinearLayout>(R.id.sort_sources_holder)?.isGone =
-                            true
-                    } else {
-                        startSource = filteredLinks.indexOfFirst { it.link == currentLinkUsed }
-                        sourceIndex = startSource
-
-                        val sourcesArrayAdapter =
-                            ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
-
-                        sourcesArrayAdapter.addAll(filteredLinks.map { displayLink ->
-                            val (link, uri) = displayLink.link
-                            val name = link?.name ?: uri?.name ?: "NULL"
-                            "$name ${Qualities.getStringByInt(link?.quality)}"
-                        })
-
-                        providerList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-                        providerList.adapter = sourcesArrayAdapter
-                        providerList.setSelection(sourceIndex)
-                        providerList.setItemChecked(sourceIndex, true)
-
-                        providerList.setOnItemClickListener { _, _, which, _ ->
-                            sourceIndex = which
-                            providerList.setItemChecked(which, true)
-                        }
-
-                        providerList.setOnItemLongClickListener { _, _, position, _ ->
-                            sortedLinks.getOrNull(position)?.link?.first?.url?.let {
-                                clipboardHelper(
-                                    txt(R.string.video_source),
-                                    it
-                                )
-                            }
-                            true
-                        }
-
-                        val hiddenLinks = sortedLinks.size - filteredLinks.size
-                        providerList.removeFooterView(currentHiddenFooter)
-
-                        if (hiddenLinks > 0) {
-                            val hiddenLinksFooter: TextView = layoutInflater.inflate(
-                                R.layout.sort_bottom_footer_add_choice, null
-                            ) as TextView
-
-                            providerList.addFooterView(hiddenLinksFooter, null, false)
-                            currentHiddenFooter = hiddenLinksFooter
-
-                            val hiddenLinksText =
-                                ctx.resources.getQuantityString(R.plurals.links_hidden, hiddenLinks)
-                                    .format(hiddenLinks)
-                            hiddenLinksFooter.text = hiddenLinksText
-                            hiddenLinksFooter.setCompoundDrawables(null, null, null, null)
-                            hiddenLinksFooter.setTypeface(null, Typeface.ITALIC)
-                        }
-                    }
-                }
-
-                refreshLinks(currentQualityProfile)
-
-                sourceDialog.setOnDismissListener {
-                    if (shouldDismiss) dismiss()
-                    selectSourceDialog = null
-                }
-
-
-                val subsArrayAdapter =
-                    ArrayAdapter<Spanned>(ctx, R.layout.sort_bottom_single_choice)
-                subsArrayAdapter.add(ctx.getString(R.string.no_subtitles).html())
-
-                val subtitlesGrouped =
-                    currentSubtitles.groupBy { it.originalName }.map { (key, value) ->
-                        key to value.sortedBy { it.nameSuffix.toIntOrNull() ?: 0 }
-                    }.toMap()
+                val subtitlesGrouped = currentSubtitles.groupBy { it.originalName }.map { (key, value) ->
+                    key to value.sortedBy { it.nameSuffix.toIntOrNull() ?: 0 }
+                }.toMap()
                 val subtitlesGroupedList = subtitlesGrouped.entries.toList()
-
-                val subtitles = subtitlesGrouped.map { it.key.html() }
-
                 val subtitleGroupIndexStart =
                     subtitlesGrouped.keys.indexOf(currentSelectedSubtitles?.originalName) + 1
-                var subtitleGroupIndex = subtitleGroupIndexStart
-
                 val subtitleOptionIndexStart =
-                    subtitlesGrouped[currentSelectedSubtitles?.originalName]?.indexOfFirst { it.nameSuffix == currentSelectedSubtitles?.nameSuffix }
-                        ?: 0
-                var subtitleOptionIndex = subtitleOptionIndexStart
+                    subtitlesGrouped[currentSelectedSubtitles?.originalName]?.indexOfFirst {
+                        it.nameSuffix == currentSelectedSubtitles?.nameSuffix
+                    } ?: 0
 
-                subsArrayAdapter.addAll(subtitles)
-
-                subtitleList.adapter = subsArrayAdapter
-                subtitleList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-
-                subtitleList.setSelection(subtitleGroupIndex)
-                subtitleList.setItemChecked(subtitleGroupIndex, true)
-
-                val subsOptionsArrayAdapter =
-                    ArrayAdapter<Spanned>(ctx, R.layout.sort_bottom_single_choice)
-
-                subtitleOptionList.adapter = subsOptionsArrayAdapter
-                subtitleOptionList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-
-                fun updateSubtitleOptionList() {
-                    subsOptionsArrayAdapter.clear()
-
-                    val subtitleOptions =
-                        subtitlesGroupedList
-                            .getOrNull(subtitleGroupIndex - 1)?.value?.map { subtitle ->
-                                val nameSuffix = subtitle.nameSuffix.html()
-                                nameSuffix.ifBlank {
-                                    when (subtitle.origin) {
-                                        SubtitleOrigin.URL -> txt(R.string.subtitles_from_online)
-                                        SubtitleOrigin.DOWNLOADED_FILE -> txt(R.string.downloaded)
-                                        SubtitleOrigin.EMBEDDED_IN_VIDEO -> txt(R.string.subtitles_from_embedded)
-                                    }.asString(ctx).toSpanned()
-                                }
-                            }
-                            ?: emptyList()
-
-                    // Show nothing if there is nothing to select
-                    val shouldHide = subtitleOptions.size < 2
-                    subtitleOptionList.isGone = shouldHide // Make it easier to click
-                    if (shouldHide) return
-
-                    subsOptionsArrayAdapter.addAll(subtitleOptions)
-
-                    subtitleOptionList.setSelection(subtitleOptionIndex)
-                    subtitleOptionList.setItemChecked(subtitleOptionIndex, true)
-                }
-
-                updateSubtitleOptionList()
-
-                subtitleList.setOnItemClickListener { _, _, which, _ ->
-                    if (which > subtitlesGrouped.size) {
-                        // Since android TV is funky the setOnItemClickListener will be triggered
-                        // instead of setOnClickListener when selecting. To override this we programmatically
-                        // click the view when selecting an item outside the list.
-
-                        // Cheeky way of getting the view at that position to click it
-                        // to avoid keeping track of the various footers.
-                        // getChildAt() gives null :(
-                        val child = subtitleList.adapter.getView(which, null, subtitleList)
-                        child?.performClick()
-                    } else {
-                        if (subtitleGroupIndex != which) {
-                            subtitleGroupIndex = which
-                            subtitleOptionIndex =
-                                if (subtitleGroupIndex == subtitleGroupIndexStart) {
-                                    subtitleOptionIndexStart
-                                } else {
-                                    0
-                                }
-                        }
-                        subtitleList.setItemChecked(which, true)
-                        updateSubtitleOptionList()
-                    }
-                }
-
-                subtitleOptionList.setOnItemClickListener { _, _, which, _ ->
-                    if (which >= (subtitlesGroupedList.getOrNull(subtitleGroupIndex - 1)?.value?.size
-                            ?: -1)
-                    ) {
-                        val child = subtitleOptionList.adapter.getView(which, null, subtitleList)
-                        child?.performClick()
-                    } else {
-                        subtitleOptionIndex = which
-                        subtitleOptionList.setItemChecked(which, true)
-                    }
-                }
-
-                binding.cancelBtt.setOnClickListener {
-                    sourceDialog.dismissSafe(activity)
-                    this.selectSourceDialog = null
-                }
-
-                fun setProfileName(profile: Int) {
-                    binding.sourceSettingsBtt.setText(
-                        QualityDataHelper.getProfileName(
-                            profile
-                        )
-                    )
-                }
-                setProfileName(currentQualityProfile)
-
-                binding.profilesClickSettings.setOnClickListener {
-                    val activity = activity ?: return@setOnClickListener
-                    val dialog = QualityProfileDialog(
-                        activity,
-                        R.style.DialogFullscreenPlayer,
-                        viewModel.state.links.mapNotNull {
-                            it.first?.let { extractorLink ->
-                                LinkSource(
-                                    extractorLink
-                                )
+                val subtitleGroups = subtitlesGroupedList.map { (name, list) ->
+                    SubtitleGroupOption(
+                        name = name.html().toString(),
+                        variants = list.map { sub ->
+                            sub.nameSuffix.ifBlank {
+                                when (sub.origin) {
+                                    SubtitleOrigin.URL -> txt(R.string.subtitles_from_online)
+                                    SubtitleOrigin.DOWNLOADED_FILE -> txt(R.string.downloaded)
+                                    SubtitleOrigin.EMBEDDED_IN_VIDEO -> txt(R.string.subtitles_from_embedded)
+                                }.asString(ctx)
                             }
                         },
-                        currentQualityProfile
-                    ) { profile ->
-                        currentQualityProfile = profile.id
-                        setProfileName(profile.id)
-                    }
-
-                    dialog.setOnDismissListener {
-                        viewModel.state.clearSortedLinksCache()
-                        refreshLinks(currentQualityProfile)
-                    }
-
-                    dialog.show()
-                }
-
-                binding.subtitlesEncodingFormat.apply {
-                    val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
-
-                    val prefNames = ctx.resources.getStringArray(R.array.subtitles_encoding_list)
-                    val prefValues = ctx.resources.getStringArray(R.array.subtitles_encoding_values)
-
-                    val value = settingsManager.getString(
-                        ctx.getString(R.string.subtitles_encoding_key), null
                     )
-                    val index = prefValues.indexOf(value)
-                    text = prefNames[if (index == -1) 0 else index]
                 }
 
-                binding.subtitlesEncodingFormat.setOnClickListener {
-                    val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
+                val currentLinkUsed = currentSelectedLink
+                val sortedLinks = viewModel.state.sortLinks(qualityProfile)
+                val filteredLinks = sortedLinks.filter { it.shouldUseLink || it.link == currentLinkUsed }
+                val startSource = filteredLinks.indexOfFirst { it.link == currentLinkUsed }
+                val hiddenLinks = sortedLinks.size - filteredLinks.size
+                val hiddenLinksText = if (hiddenLinks > 0) {
+                    ctx.resources.getQuantityString(R.plurals.links_hidden, hiddenLinks)
+                        .format(hiddenLinks)
+                } else null
 
-                    val prefNames = ctx.resources.getStringArray(R.array.subtitles_encoding_list)
-                    val prefValues = ctx.resources.getStringArray(R.array.subtitles_encoding_values)
-
-                    val currentPrefMedia = settingsManager.getString(
-                        ctx.getString(R.string.subtitles_encoding_key), null
+                val defaultApiName = viewModel.state.generatorState?.response?.apiName
+                    ?: (viewModel.state.generatorState?.meta as? ResultEpisode)?.apiName
+                val sourceOptions = filteredLinks.mapIndexed { idx, displayLink ->
+                    val (link, uri) = displayLink.link
+                    val name = link?.name ?: uri?.name ?: "NULL"
+                    SourceOption(
+                        index = idx,
+                        label = name,
+                        quality = Qualities.getStringByInt(link?.quality),
+                        providerName = viewModel.getProviderNameForLink(link) ?: defaultApiName,
                     )
-
-                    shouldDismiss = false
-                    sourceDialog.dismissSafe(activity)
-                    selectSourceDialog = null
-
-                    val index = prefValues.indexOf(currentPrefMedia)
-                    activity?.showDialog(
-                        prefNames.toList(),
-                        if (index == -1) 0 else index,
-                        ctx.getString(R.string.subtitles_encoding),
-                        true,
-                        {}) {
-                        settingsManager.edit {
-                            putString(
-                                ctx.getString(R.string.subtitles_encoding_key), prefValues[it]
-                            )
-                        }
-                        updateForcedEncoding(ctx)
-                        dismiss()
-                        player.seekTime(-1) // to update subtitles, a dirty trick
-                    }
                 }
 
-                binding.applyBtt.setOnClickListener {
-                    var init = sourceIndex != startSource
-                    if (subtitleGroupIndex != subtitleGroupIndexStart || subtitleOptionIndex != subtitleOptionIndexStart) {
-                        init = init or if (subtitleGroupIndex <= 0) {
-                            noSubtitles()
-                        } else {
-                            subtitlesGroupedList.getOrNull(subtitleGroupIndex - 1)?.value?.getOrNull(
-                                subtitleOptionIndex
-                            )?.let {
-                                setSubtitles(it, true)
-                            } ?: false
+                val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
+                val prefNames = ctx.resources.getStringArray(R.array.subtitles_encoding_list)
+                val prefValues = ctx.resources.getStringArray(R.array.subtitles_encoding_values)
+                val encVal = settingsManager.getString(ctx.getString(R.string.subtitles_encoding_key), null)
+                val encIndex = prefValues.indexOf(encVal).let { if (it == -1) 0 else it }
+
+                val otherStatus = viewModel.otherProvidersStatus.value
+                return PlayerDialogState.SourcesAndSubs(
+                    showSources = showSources && sortedLinks.isNotEmpty(),
+                    showSubtitles = showSubtitles,
+                    sources = sourceOptions,
+                    selectedSourceIndex = startSource,
+                    hiddenLinksCountText = hiddenLinksText,
+                    qualityProfileName = QualityDataHelper.getProfileName(qualityProfile).asString(ctx),
+                    subtitleGroups = subtitleGroups,
+                    selectedGroupIndex = subtitleGroupIndexStart,
+                    selectedVariantIndex = subtitleOptionIndexStart,
+                    canOffsetSubtitles = canOffsetSubtitles(),
+                    encodingName = prefNames[encIndex],
+                    hasOnlineSubs = subsProvidersIsActive,
+                    otherProvidersLoading = otherStatus?.first == true,
+                    otherProvidersStatus = otherStatus?.second,
+                    onLoadOtherProviders = {
+                        viewModel.loadOtherProviderSources()
+                    },
+                    onOpenQualityProfile = {
+                        val act = activity ?: return@SourcesAndSubs
+                        val dialog = QualityProfileDialog(
+                            act,
+                            R.style.DialogFullscreenPlayer,
+                            viewModel.state.links.mapNotNull { it.first?.let { l -> LinkSource(l) } },
+                            currentQualityProfile,
+                        ) { profile ->
+                            currentQualityProfile = profile.id
                         }
-                    }
-                    if (init) {
-                        filteredLinks.getOrNull(sourceIndex)?.let {
-                            loadLink(it.link, true)
+                        dialog.setOnDismissListener {
+                            viewModel.state.clearSortedLinksCache()
+                            buildSourcesDialogState = ::buildState
+            activeDialogState.value = buildState(currentQualityProfile)
                         }
-                    }
-                    sourceDialog.dismissSafe(activity)
-                    selectSourceDialog = null
-                }
+                        dialog.show()
+                    },
+                    onCopySourceUrl = { pos ->
+                        sortedLinks.getOrNull(pos)?.link?.first?.url?.let { url ->
+                            clipboardHelper(txt(R.string.video_source), url)
+                        }
+                    },
+                    onOpenSubtitleSync = {
+                        closeDialog(resume = false)
+                        showSubtitleOffsetDialog()
+                    },
+                    onOpenEncoding = {
+                        closeDialog(resume = false)
+                        val currentPrefMedia = settingsManager.getString(
+                            ctx.getString(R.string.subtitles_encoding_key), null
+                        )
+                        val idx = prefValues.indexOf(currentPrefMedia)
+                        activity?.showDialog(
+                            prefNames.toList(),
+                            if (idx == -1) 0 else idx,
+                            ctx.getString(R.string.subtitles_encoding),
+                            true,
+                            { resumeIfNeeded() }
+                        ) { selectedIdx ->
+                            settingsManager.edit {
+                                putString(ctx.getString(R.string.subtitles_encoding_key), prefValues[selectedIdx])
+                            }
+                            updateForcedEncoding(ctx)
+                            resumeIfNeeded()
+                            player.seekTime(-1)
+                        }
+                    },
+                    onOpenSubtitleSettings = {
+                        safe {
+                            val subtitlesFragment = SubtitlesFragmentDialog2()
+                            subtitlesFragment.systemBarsAddPadding = true
+                            subtitlesFragment.show(this.parentFragmentManager, "SubtitleSettings")
+                        }
+                    },
+                    onLoadFromFile = {
+                        openSubPicker()
+                    },
+                    onSearchOnline = {
+                        val currentLoadResponse = viewModel.state.generatorState?.response
+                        closeDialog(resume = false)
+                        openOnlineSubPicker(ctx, currentLoadResponse) {
+                            resumeIfNeeded()
+                        }
+                    },
+                    onApply = { sourceIndex, groupIndex, variantIndex ->
+                        var init = sourceIndex != startSource
+                        if (groupIndex != subtitleGroupIndexStart || variantIndex != subtitleOptionIndexStart) {
+                            init = init or if (groupIndex <= 0) {
+                                noSubtitles()
+                            } else {
+                                subtitlesGroupedList.getOrNull(groupIndex - 1)?.value?.getOrNull(variantIndex)
+                                    ?.let { setSubtitles(it, true) } ?: false
+                            }
+                        }
+                        if (init) {
+                            filteredLinks.getOrNull(sourceIndex)?.let { loadLink(it.link, true) }
+                        }
+                        closeDialog(resume = true)
+                    },
+                    onDismiss = { closeDialog(resume = true) },
+                )
             }
+
+            buildSourcesDialogState = ::buildState
+            activeDialogState.value = buildState(currentQualityProfile)
         } catch (e: Exception) {
             logError(e)
         }
     }
 
+
+
+
+
     override fun showTracksDialogue() {
         try {
-            //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
-            context?.let { ctx ->
-                val tracks = player.getVideoTracks()
+            val tracks = player.getVideoTracks()
+            val currentVideoTracks = tracks.allVideoTracks.sortedBy {
+                it.height?.times(-1)
+            }
+            val currentAudioTracks = tracks.allAudioTracks
 
-                val isPlaying = player.getIsPlaying()
-                player.handleEvent(CSPlayerEvent.Pause)
+            val isPlaying = player.getIsPlaying()
+            player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+            isShowing = false
+            syncOverlayState()
 
-                val currentVideoTracks = tracks.allVideoTracks.sortedBy {
-                    it.height?.times(-1)
+            val videoOptions = currentVideoTracks.mapIndexed { index, format ->
+                val label = format.label
+                    ?: (if (format.height == NO_VALUE || format.width == NO_VALUE) index else "${format.width}x${format.height}").toString()
+                TrackOption(index = index, label = label)
+            }
+            val videoIndexStart = currentVideoTracks.indexOf(tracks.currentVideoTrack).takeIf {
+                it != -1
+            } ?: currentVideoTracks.indexOfFirst {
+                tracks.currentVideoTrack?.id == it.id
+            }
+
+            val audioIndexStart = currentAudioTracks.indexOfFirst { track ->
+                track.id == tracks.currentAudioTrack?.id &&
+                    track.formatIndex == tracks.currentAudioTrack?.formatIndex
+            }.coerceAtLeast(0)
+
+            val audioOptions = currentAudioTracks.mapIndexed { index, track ->
+                val language = (
+                    track.language?.trim()?.let { raw ->
+                        fromTagToLanguageName(raw)
+                            ?: fromTagToLanguageName(raw.replace('_', '-').substringBefore('-').lowercase())
+                            ?: raw
+                    } ?: track.label ?: "Audio"
+                ).replaceFirstChar { it.uppercaseChar() }
+
+                val codec = audioCodecName(track.sampleMimeType)
+                val channelCount = track.channelCount
+                val channels = when {
+                    channelCount == null || channelCount <= 0 -> ""
+                    channelCount == 1 -> "Mono"
+                    channelCount == 2 -> "Stereo"
+                    channelCount == 6 -> "5.1"
+                    channelCount == 8 -> "7.1"
+                    else -> "${channelCount}ch"
                 }
-                val currentAudioTracks = tracks.allAudioTracks
-                val binding: PlayerSelectTracksBinding =
-                    PlayerSelectTracksBinding.inflate(LayoutInflater.from(ctx), null, false)
-                val trackDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
-                this.selectTrackDialog = trackDialog
-                trackDialog.setContentView(binding.root)
-                trackDialog.show()
+                val label = listOfNotNull(
+                    language.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercaseChar() },
+                    channels.takeIf { it.isNotBlank() },
+                    codec.takeIf { it.isNotBlank() }?.uppercase(),
+                ).joinToString(" • ")
+                TrackOption(index = index, label = label)
+            }
 
-                fixSystemBarsPadding(binding.root)
-
-                // selectTracksDialog = tracksDialog
-
-                val videosList = binding.videoTracksList
-                val audioList = binding.autoTracksList
-
-                binding.videoTracksHolder.isVisible = currentVideoTracks.size > 1
-                binding.audioTracksHolder.isVisible = currentAudioTracks.size > 1
-
-                fun dismiss() {
-                    if (isPlaying) {
-                        player.handleEvent(CSPlayerEvent.Play)
-                    }
-                    activity?.hideSystemUI()
+            fun closeAndResume() {
+                activeDialogState.value = null
+                if (isPlaying) {
+                    player.handleEvent(CSPlayerEvent.Play)
                 }
+                activity?.hideSystemUI()
+            }
 
-                val videosArrayAdapter =
-                    ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
-
-                videosArrayAdapter.addAll(currentVideoTracks.mapIndexed { index, format ->
-                    format.label
-                        ?: (if (format.height == NO_VALUE || format.width == NO_VALUE) index else "${format.width}x${format.height}").toString()
-                })
-
-                videosList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-                videosList.adapter = videosArrayAdapter
-
-                // Sometimes the data is not the same because some data gets resolved at different stages i think
-                var videoIndex = currentVideoTracks.indexOf(tracks.currentVideoTrack).takeIf {
-                    it != -1
-                } ?: currentVideoTracks.indexOfFirst {
-                    tracks.currentVideoTrack?.id == it.id
-                }
-
-                videosList.setSelection(videoIndex)
-                videosList.setItemChecked(videoIndex, true)
-
-                videosList.setOnItemClickListener { _, _, which, _ ->
-                    videoIndex = which
-                    videosList.setItemChecked(which, true)
-                }
-
-                trackDialog.setOnDismissListener {
-                    dismiss()
-                    // selectTracksDialog = null
-                }
-
-                var audioIndexStart = currentAudioTracks.indexOfFirst { track ->
-                    track.id == tracks.currentAudioTrack?.id &&
-                            track.formatIndex == tracks.currentAudioTrack?.formatIndex
-                }.coerceAtLeast(0)
-
-                val audioArrayAdapter =
-                    ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
-
-                audioArrayAdapter.addAll(
-                    currentAudioTracks.mapIndexed { _, track ->
-
-                        val language = (
-                                track.language?.trim()?.let { raw ->
-                                    fromTagToLanguageName(raw)
-                                        ?: fromTagToLanguageName(
-                                            raw.replace('_', '-').substringBefore('-').lowercase()
-                                        )
-                                        ?: raw
-                                }
-                                    ?: track.label
-                                    ?: "Audio"
-                                ).replaceFirstChar { it.uppercaseChar() }
-
-                        val codec = audioCodecName(track.sampleMimeType)
-
-                        val channelCount = track.channelCount
-
-                        val channels = when {
-                            // May be below 1 or null when unknown
-                            channelCount == null || channelCount <= 0 -> ""
-                            channelCount == 1 -> "Mono"
-                            channelCount == 2 -> "Stereo"
-                            channelCount == 6 -> "5.1"
-                            channelCount == 8 -> "7.1"
-                            else -> "${channelCount}ch"
-                        }
-
-                        listOfNotNull(
-                            language.takeIf { it.isNotBlank() }
-                                ?.replaceFirstChar { it.uppercaseChar() },
-                            channels.takeIf { it.isNotBlank() },
-                            codec.takeIf { it.isNotBlank() }?.uppercase()
-                        ).joinToString(" • ")
-
-
-                    }
-                )
-
-                audioList.adapter = audioArrayAdapter
-                audioList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
-
-                audioList.setSelection(audioIndexStart)
-                audioList.setItemChecked(audioIndexStart, true)
-
-                audioList.setOnItemClickListener { _, _, which, _ ->
-                    audioIndexStart = which
-                    audioList.setItemChecked(which, true)
-                }
-
-                binding.cancelBtt.setOnClickListener {
-                    trackDialog.dismissSafe(activity)
-                    this.selectTrackDialog = null
-                }
-
-                binding.applyBtt.setOnClickListener {
-                    val currentTrack = currentAudioTracks.getOrNull(audioIndexStart)
+            activeDialogState.value = PlayerDialogState.Tracks(
+                videoTracks = videoOptions,
+                selectedVideoIndex = videoIndexStart,
+                audioTracks = audioOptions,
+                selectedAudioIndex = audioIndexStart,
+                onApply = { videoIndex, audioIndex ->
+                    val currentTrack = currentAudioTracks.getOrNull(audioIndex)
                     player.setPreferredAudioTrack(
                         currentTrack?.language,
                         currentTrack?.id,
                         currentTrack?.formatIndex,
                     )
-
                     val currentVideo = currentVideoTracks.getOrNull(videoIndex)
                     val width = currentVideo?.width ?: NO_VALUE
                     val height = currentVideo?.height ?: NO_VALUE
                     if (width != NO_VALUE && height != NO_VALUE) {
                         player.setMaxVideoSize(width, height, currentVideo?.id)
                     }
-                    trackDialog.dismissSafe(activity)
-                    this.selectTrackDialog = null
-                }
-            }
+                    closeAndResume()
+                },
+                onDismiss = ::closeAndResume,
+            )
         } catch (e: Exception) {
             logError(e)
         }
@@ -1675,6 +1750,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    override fun hasNextEpisode(): Boolean = viewModel.hasNextEpisode() == true
+    override fun hasPrevEpisode(): Boolean = viewModel.hasPrevEpisode() == true
+
     override fun nextEpisode() {
         if (viewModel.hasNextEpisode() == true) {
             isNextEpisode = true
@@ -1774,19 +1852,17 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
-        playerBinding?.playerSkipOp?.isVisible = isOpVisible
-
-        when {
-            isLayout(PHONE) ->
-                playerBinding?.playerSkipEpisode?.isVisible =
-                    !isOpVisible && viewModel.hasNextEpisode() == true
-
-            else -> {
-                val hasNextEpisode = viewModel.hasNextEpisode() == true
-                playerBinding?.playerGoForward?.isVisible = hasNextEpisode
-                playerBinding?.playerGoForwardRoot?.isVisible = hasNextEpisode
-            }
-
+        isComposeSkipOpVisible = isOpVisible
+        playerBinding?.playerSkipOp?.isGone = true
+        playerBinding?.playerSkipEpisode?.isGone = true
+        playerBinding?.playerGoForward?.isGone = true
+        playerBinding?.playerGoForwardRoot?.isGone = true
+        overlayState.update {
+            it.copy(
+                isSkipOpVisible = isOpVisible,
+                hasNextEpisode = hasNextEpisode(),
+                hasPrevEpisode = hasPrevEpisode(),
+            )
         }
 
         if (percentage >= PRELOAD_NEXT_EPISODE_PERCENTAGE) {
@@ -2139,71 +2215,35 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun showEpisodesOverlay() {
         try {
-            playerBinding?.apply {
-                playerEpisodeList.setRecycledViewPool(EpisodeAdapter.sharedPool)
-                playerEpisodeList.adapter = EpisodeAdapter(
-                    false,
-                    { episodeClick ->
-                        if (episodeClick.action == ACTION_CLICK_DEFAULT) {
-                            isNextEpisode = false
-                            releasePlayer()
-                            playerEpisodeOverlay.isGone = true
-                            episodeClick.position?.let { viewModel.loadThisEpisode(it) }
-                        }
-                    },
-                    { downloadClickEvent ->
-                        DownloadButtonSetup.handleDownloadClick(downloadClickEvent)
-                    }
+            val ctx = context ?: return
+            val episodes = (allMeta ?: emptyList()).filterIsInstance<ResultEpisode>()
+            val currentIdx = viewModel.state.generatorState?.index ?: -1
+            val options = episodes.mapIndexed { idx, ep ->
+                val seasonLabel = ResultViewModel2.seasonToTxt(ep.seasonData, ep.seasonIndex)?.asStringNull(ctx)
+                val progress = if (ep.duration > 0L) {
+                    (ep.getDisplayPosition().toFloat() / ep.duration.toFloat()).coerceIn(0f, 1f)
+                } else null
+                EpisodeOverlayOption(
+                    index = idx,
+                    title = ep.name?.takeIf { it.isNotBlank() } ?: "${ctx.getString(R.string.episode)} ${ep.episode}",
+                    subtitle = ep.description,
+                    seasonLabel = seasonLabel,
+                    progress = progress,
+                    isCurrent = idx == currentIdx,
                 )
-                playerEpisodeList.setLinearListLayout(
-                    isHorizontal = false,
-                    nextUp = FOCUS_SELF,
-                    nextDown = FOCUS_SELF,
-                    nextRight = FOCUS_SELF,
-                )
-                val episodes = allMeta ?: emptyList()
-                (playerEpisodeList.adapter as? EpisodeAdapter)?.submitList(episodes)
-
-                // Scroll to current episode
-                viewModel.state.generatorState?.index?.let { index ->
-                    playerEpisodeList.scrollToPosition(index)
-                    // Ensure focus on tv
-                    if (isLayout(TV)) {
-                        playerEpisodeList.post {
-                            val viewHolder =
-                                playerEpisodeList.findViewHolderForAdapterPosition(index)
-                            viewHolder?.itemView?.requestFocus()
-                            viewHolder?.itemView?.let { itemView ->
-                                itemView.isFocusableInTouchMode = true
-                                itemView.requestFocus()
-                            }
-                        }
-                    }
-                }
-
-                // update overlay season title
-                var lastTopIndex = -1
-                playerEpisodeList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                        val layoutManager =
-                            recyclerView.layoutManager as? LinearLayoutManager ?: return
-                        val topIndex = layoutManager.findFirstCompletelyVisibleItemPosition()
-                        if (topIndex != RecyclerView.NO_POSITION && topIndex != lastTopIndex) {
-                            @Suppress("AssignedValueIsNeverRead")
-                            lastTopIndex = topIndex
-                            val topItem = episodes.getOrNull(topIndex)
-                            topItem?.let {
-                                playerEpisodeOverlayTitle.setText(
-                                    ResultViewModel2.seasonToTxt(
-                                        topItem.seasonData,
-                                        topItem.seasonIndex
-                                    )
-                                )
-                            }
-                        }
-                    }
-                })
             }
+            activeDialogState.value = PlayerDialogState.Episodes(
+                episodes = options,
+                currentIndex = currentIdx,
+                onSelectEpisode = { idx ->
+                    activeDialogState.value = null
+                    isShowingEpisodeOverlay = false
+                    isNextEpisode = false
+                    releasePlayer()
+                    viewModel.loadThisEpisode(idx)
+                },
+                onDismiss = { toggleEpisodesOverlay(false) },
+            )
         } catch (e: Exception) {
             logError(e)
         }
@@ -2358,8 +2398,19 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
+        observe(viewModel.otherProvidersStatus) {
+            val current = activeDialogState.value
+            if (current is PlayerDialogState.SourcesAndSubs && current.showSources) {
+                activeDialogState.value = buildSourcesDialogState?.invoke(currentQualityProfile) ?: current
+            }
+        }
+
         observe(viewModel.currentLinks) { (_, instance) ->
             if (instance != viewModel.state.instance) return@observe // Outdated observe
+            val current = activeDialogState.value
+            if (current is PlayerDialogState.SourcesAndSubs && current.showSources) {
+                activeDialogState.value = buildSourcesDialogState?.invoke(currentQualityProfile) ?: current
+            }
 
             val sortedLinks = viewModel.state.sortLinks(currentQualityProfile)
             val usableLinks = sortedLinks.count { link -> link.shouldUseLink }

@@ -30,7 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lagradost.cloudstream4.compose.focusOutline
+import com.lagradost.cloudstream4.compose.tvFocus
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.mihon.presentation.settings.LocalPreferenceHighlighted
 import com.mihon.presentation.settings.LocalPreferenceMinHeight
 import kotlinx.coroutines.delay
@@ -48,10 +49,16 @@ fun BasePreferenceWidget(
 ) {
     val highlighted = LocalPreferenceHighlighted.current
     val minHeight = LocalPreferenceMinHeight.current
+    val isTv = CloudStreamTheme.isTv
+    val colors = CloudStreamTheme.colors
+
     Row(
         modifier = modifier
             .highlightBackground(highlighted)
-            .focusOutline()
+            .tvFocus(
+                shape = CloudStreamTheme.shapes.button,
+                focusedScale = if (isTv) 1.02f else 1.0f,
+            )
             .sizeIn(minHeight = minHeight)
             .combinedClickable(enabled = onClick != null, onLongClick = onLongClick, onClick = { onClick?.invoke() })
             .fillMaxWidth(),
@@ -59,7 +66,7 @@ fun BasePreferenceWidget(
     ) {
         if (icon != null) {
             Box(
-                modifier = Modifier.padding(start = PrefsHorizontalPadding, end = 8.dp),
+                modifier = Modifier.padding(start = PrefsHorizontalPadding, end = 4.dp),
                 content = { icon() },
             )
         }
@@ -74,8 +81,8 @@ fun BasePreferenceWidget(
                     text = title,
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 2,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontSize = TitleFontSize,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onBackground,
                 )
             }
             subcomponent?.invoke(this)

@@ -182,6 +182,12 @@ object CommonActivity {
         try {
             val binding = ToastBinding.inflate(act.layoutInflater)
             binding.text.text = message.trim()
+            binding.root.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 24.toPx.toFloat()
+                setColor(0xDE1C1C20.toInt())
+                setStroke(1.toPx, 0x24E9EAEE)
+            }
 
             // custom toasts are deprecated and won't appear when cs3 sets minSDK to api30 (A11)
             val toast = Toast(act)

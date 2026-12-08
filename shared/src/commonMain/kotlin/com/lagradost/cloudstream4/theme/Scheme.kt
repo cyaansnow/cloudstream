@@ -38,6 +38,19 @@ class CloudStreamColorScheme(
     primary: Color,
     ongoing: Color,
     isLight: Boolean,
+    elevatedSurface: Color = surfaceVariant,
+    border: Color = onBackground.copy(alpha = 0.10f),
+    borderFocused: Color = onBackground,
+    disabledText: Color = onBackground.copy(alpha = 0.38f),
+    success: Color = CloudStreamPalette.Success,
+    error: Color = CloudStreamPalette.Error,
+    warning: Color = CloudStreamPalette.Warning,
+    info: Color = CloudStreamPalette.Info,
+    scrim: Color = CloudStreamPalette.Scrim,
+    playerScrim: Color = CloudStreamPalette.PlayerScrim,
+    glassSurface: Color = surfaceVariant.copy(alpha = 0.84f),
+    glassBorderTop: Color = onBackground.copy(alpha = 0.16f),
+    glassBorderBottom: Color = onBackground.copy(alpha = 0.04f),
 ) {
     /** primaryBlackBackground */
     var background by mutableStateOf(background)
@@ -67,6 +80,28 @@ class CloudStreamColorScheme(
     var ongoing by mutableStateOf(ongoing)
     var isLight by mutableStateOf(isLight)
 
+    /** Interactive hover/focus surface (Level 4) */
+    var elevatedSurface by mutableStateOf(elevatedSurface)
+
+    /** Subtle 1dp hairline divider/border (essential in AMOLED) */
+    var border by mutableStateOf(border)
+
+    /** High-contrast focus border (TV / D-pad) */
+    var borderFocused by mutableStateOf(borderFocused)
+
+    /** Muted/disabled text */
+    var disabledText by mutableStateOf(disabledText)
+
+    var success by mutableStateOf(success)
+    var error by mutableStateOf(error)
+    var warning by mutableStateOf(warning)
+    var info by mutableStateOf(info)
+    var scrim by mutableStateOf(scrim)
+    var playerScrim by mutableStateOf(playerScrim)
+    var glassSurface by mutableStateOf(glassSurface)
+    var glassBorderTop by mutableStateOf(glassBorderTop)
+    var glassBorderBottom by mutableStateOf(glassBorderBottom)
+
     fun copy(
         background: Color = this.background,
         surfaceVariant: Color = this.surfaceVariant,
@@ -78,9 +113,25 @@ class CloudStreamColorScheme(
         primary: Color = this.primary,
         ongoing: Color = this.ongoing,
         isLight: Boolean = this.isLight,
+        elevatedSurface: Color = this.elevatedSurface,
+        border: Color = this.border,
+        borderFocused: Color = this.borderFocused,
+        disabledText: Color = this.disabledText,
+        success: Color = this.success,
+        error: Color = this.error,
+        warning: Color = this.warning,
+        info: Color = this.info,
+        scrim: Color = this.scrim,
+        playerScrim: Color = this.playerScrim,
+        glassSurface: Color = this.glassSurface,
+        glassBorderTop: Color = this.glassBorderTop,
+        glassBorderBottom: Color = this.glassBorderBottom,
     ) = CloudStreamColorScheme(
         background, surfaceVariant, surface, surfaceContainer,
         onBackground, onSurfaceVariant, icon, primary, ongoing, isLight,
+        elevatedSurface, border, borderFocused, disabledText,
+        success, error, warning, info, scrim, playerScrim,
+        glassSurface, glassBorderTop, glassBorderBottom,
     )
 }
 
@@ -95,14 +146,16 @@ internal fun darkScheme() = CloudStreamColorScheme(
     primary = CloudStreamPalette.Primary,
     ongoing = CloudStreamPalette.Ongoing,
     isLight = false,
+    elevatedSurface = CloudStreamPalette.DarkElevatedSurface,
 )
-
 
 internal fun amoledScheme() = darkScheme().copy(
     background = CloudStreamPalette.AmoledBlack,
     surface = CloudStreamPalette.AmoledBlack,
     surfaceVariant = CloudStreamPalette.AmoledBlack,
     surfaceContainer = CloudStreamPalette.AmoledBlack,
+    elevatedSurface = CloudStreamPalette.AmoledElevatedSurface,
+    border = CloudStreamPalette.DarkText.copy(alpha = 0.14f),
 )
 
 internal fun amoledLightScheme() = amoledScheme().copy(

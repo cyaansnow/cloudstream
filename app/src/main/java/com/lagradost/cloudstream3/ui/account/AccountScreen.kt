@@ -78,6 +78,7 @@ import com.lagradost.cloudstream4.compose.TV
 import com.lagradost.cloudstream4.compose.WhiteButton
 import com.lagradost.cloudstream4.compose.circle
 import com.lagradost.cloudstream4.compose.circleBorder
+import com.lagradost.cloudstream4.compose.components.glassSurface
 import com.lagradost.cloudstream4.compose.focusOutline
 import com.lagradost.cloudstream4.compose.isLayout
 import com.lagradost.cloudstream4.compose.rounded
@@ -777,7 +778,8 @@ object AccountScreen {
                 AsyncImage(
                     model = image,
                     modifier = Modifier
-                        .circleBorder(size)
+                        .size(size)
+                        .glassSurface(shape = CircleShape, alpha = 0.72f)
                         .whiteOutline(hasFocus = hasFocus, shape = CircleShape)
                         .indication(interactionSource = interactionSource, indication = ripple()),
                     contentDescription = account.name,

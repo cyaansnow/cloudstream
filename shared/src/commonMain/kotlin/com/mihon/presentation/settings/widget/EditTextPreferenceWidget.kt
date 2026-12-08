@@ -1,12 +1,14 @@
 package com.mihon.presentation.settings.widget
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,11 +19,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.lagradost.cloudstream4.compose.components.AppButton
+import com.lagradost.cloudstream4.compose.components.AppButtonStyle
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.cancel
 import com.lagradost.cloudstream4.generated.resources.error
 import com.lagradost.cloudstream4.generated.resources.ok
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -49,13 +55,32 @@ fun EditTextPreferenceWidget(
         var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
             mutableStateOf(TextFieldValue(value))
         }
+        val colors = CloudStreamTheme.colors
+        val dialogShape = CloudStreamTheme.shapes.dialog
         AlertDialog(
             onDismissRequest = onDismissRequest,
-            title = { Text(text = title) },
+            shape = dialogShape,
+            containerColor = colors.background,
+            modifier = Modifier.border(1.dp, colors.border, dialogShape),
+            title = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onBackground,
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = textFieldValue,
                     onValueChange = { textFieldValue = it },
+                    shape = CloudStreamTheme.shapes.searchBar,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.border,
+                        focusedTextColor = colors.onBackground,
+                        unfocusedTextColor = colors.onBackground,
+                        cursorColor = colors.primary,
+                    ),
                     trailingIcon = {
                         if (textFieldValue.text.isBlank()) {
                             Icon(painter = painterResource(Res.drawable.error), contentDescription = null)
@@ -74,7 +99,9 @@ fun EditTextPreferenceWidget(
                 usePlatformDefaultWidth = true,
             ),
             confirmButton = {
-                TextButton(
+                AppButton(
+                    text = stringResource(Res.string.ok),
+                    style = AppButtonStyle.Primary,
                     enabled = textFieldValue.text != value && textFieldValue.text.isNotBlank(),
                     onClick = {
                         scope.launch {
@@ -83,14 +110,14 @@ fun EditTextPreferenceWidget(
                             }
                         }
                     },
-                ) {
-                    Text(text = stringResource(Res.string.ok))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(Res.string.cancel))
-                }
+                AppButton(
+                    text = stringResource(Res.string.cancel),
+                    style = AppButtonStyle.Secondary,
+                    onClick = onDismissRequest,
+                )
             },
         )
     }

@@ -100,6 +100,24 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
 }
 
 internal val LocalSharedInfiniteTransition = staticCompositionLocalOf<InfiniteTransition> { throw NotImplementedError() }
+internal val LocalCloudStreamColorScheme = staticCompositionLocalOf { darkScheme() }
+internal val LocalCloudStreamSpacing = staticCompositionLocalOf { CloudStreamSpacing }
+internal val LocalCloudStreamShapes = staticCompositionLocalOf { CloudStreamShapes }
+val LocalIsTv = staticCompositionLocalOf { false }
+
+object CloudStreamTheme {
+    val colors: CloudStreamColorScheme
+        @Composable @ReadOnlyComposable get() = LocalCloudStreamColorScheme.current
+
+    val spacing: CloudStreamSpacingTokens
+        @Composable @ReadOnlyComposable get() = LocalCloudStreamSpacing.current
+
+    val shapes: CloudStreamShapeTokens
+        @Composable @ReadOnlyComposable get() = LocalCloudStreamShapes.current
+
+    val isTv: Boolean
+        @Composable @ReadOnlyComposable get() = LocalIsTv.current
+}
 
 /**
  * Global synchronized animation, so many items in e.g. a LazyList can animate at the same time,
@@ -118,16 +136,23 @@ fun CloudStreamPreviewTheme(content: @Composable () -> Unit) {
 fun CloudStreamTheme(
     mode: CloudStreamThemeMode = CloudStreamThemeMode.FollowSystem,
     primaryColor: CloudStreamPrimaryColor = CloudStreamPrimaryColor.NORMAL,
+    isTv: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val csColors = modeToTheme(mode, primaryColor)
     val globalTransition = rememberInfiniteTransition(label = "GlobalSharedTransition")
-    // We do not provide csColors as a global, because people should use MaterialTheme directly instead
-    CompositionLocalProvider(LocalSharedInfiniteTransition provides globalTransition) {
+    CompositionLocalProvider(
+        LocalSharedInfiniteTransition provides globalTransition,
+        LocalCloudStreamColorScheme provides csColors,
+        LocalCloudStreamSpacing provides CloudStreamSpacing,
+        LocalCloudStreamShapes provides CloudStreamShapes,
+        LocalIsTv provides isTv,
+    ) {
         MaterialTheme(
             colorScheme = csColors.toMaterial3ColorScheme(),
+            shapes = CloudStreamShapes.toMaterial3Shapes(isTv),
+            typography = AppFont.typography(isTv),
             content = content,
-            typography = AppFont.typography
         )
     }
 }

@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream4.compose
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -15,9 +18,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 
 /*
 @Composable
@@ -84,4 +91,49 @@ fun Modifier.whiteOutline(hasFocus: Boolean, shape: Shape = RoundedShape()): Mod
     } else {
         this
     }
+}
+
+/**
+ * Design-system TV / D-pad focus treatment:
+ * Animates scale (e.g. 1.06f for cards, 1.03f for buttons/chips), brings focused item above
+ * siblings via `zIndex(1f)`, and draws a `2.dp` focus border.
+ */
+@Composable
+fun Modifier.tvFocus(
+    enabled: Boolean = LocalFocusOutlineDefault.current,
+    shape: Shape = CloudStreamTheme.shapes.cardFor(CloudStreamTheme.isTv),
+    focusedScale: Float = if (CloudStreamTheme.isTv) 1.06f else 1.02f,
+    borderWidth: Dp = 2.dp,
+    borderColor: Color = CloudStreamTheme.colors.borderFocused,
+    onFocusChange: ((Boolean) -> Unit)? = null,
+): Modifier {
+    if (!enabled) return this
+
+    var hasFocus by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (hasFocus) focusedScale else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "tvFocusScale",
+    )
+
+    return this
+        .onFocusChanged { newFocus ->
+            val focused = newFocus.isFocused || newFocus.hasFocus
+            if (hasFocus != focused) {
+                hasFocus = focused
+                onFocusChange?.invoke(focused)
+            }
+        }
+        .zIndex(if (hasFocus) 1f else 0f)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .then(
+            if (hasFocus) {
+                Modifier.border(width = borderWidth, color = borderColor, shape = shape)
+            } else {
+                Modifier
+            }
+        )
 }

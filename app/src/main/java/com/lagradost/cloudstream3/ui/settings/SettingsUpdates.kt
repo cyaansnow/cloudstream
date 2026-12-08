@@ -4,18 +4,29 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.lagradost.cloudstream3.AutoDownloadMode
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.app
-import com.lagradost.cloudstream3.databinding.LogcatBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.network.initClient
@@ -32,12 +43,17 @@ import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.ui.settings.utils.getChooseFolderLauncher
 import com.lagradost.cloudstream3.utils.BackupUtils
 import com.lagradost.cloudstream3.utils.BackupUtils.restorePrompt
+import com.lagradost.cloudstream3.utils.ComposeDialogHelper
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.InAppUpdater.installPreReleaseIfNeeded
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
+import com.lagradost.cloudstream4.compose.components.AppButton
+import com.lagradost.cloudstream4.compose.components.AppButtonStyle
+import com.lagradost.cloudstream4.compose.components.GlassModalSheet
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
@@ -142,59 +158,91 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
         }
 
         getPref(R.string.show_logcat_key)?.setOnPreferenceClickListener { pref ->
-            val builder = AlertDialog.Builder(pref.context, R.style.AlertDialogCustom)
-
-            val binding = LogcatBinding.inflate(layoutInflater, null, false)
-            builder.setView(binding.root)
-
-            val dialog = builder.create()
-            dialog.show()
-
             val logList = mutableListOf<String>()
             try {
-                // https://developer.android.com/studio/command-line/logcat
                 val process = Runtime.getRuntime().exec("logcat -d")
                 val bufferedReader = BufferedReader(InputStreamReader(process.inputStream))
                 bufferedReader.lineSequence().forEach { logList.add(it) }
             } catch (e: Exception) {
-                logError(e) // kinda ironic
+                logError(e)
             }
 
-            val adapter = LogcatAdapter().apply { submitList(logList) }
-            binding.logcatRecyclerView.layoutManager = LinearLayoutManager(pref.context)
-            binding.logcatRecyclerView.adapter = adapter
+            val act = activity ?: return@setOnPreferenceClickListener true
+            ComposeDialogHelper.run {
+                act.showComposeHostDialog { dismiss ->
+                    val colors = CloudStreamTheme.colors
+                    val spacing = CloudStreamTheme.spacing
 
-            binding.copyBtt.setOnClickListener {
-                clipboardHelper(txt("Logcat"), logList.joinToString("\n"))
-                dialog.dismissSafe(activity)
-            }
+                    GlassModalSheet(
+                        onDismissRequest = dismiss,
+                        title = "Logcat",
+                    ) {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 400.dp),
+                        ) {
+                            items(logList) { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
 
-            binding.clearBtt.setOnClickListener {
-                Runtime.getRuntime().exec("logcat -c")
-                dialog.dismissSafe(activity)
-            }
+                        Spacer(modifier = Modifier.height(spacing.md))
 
-            binding.saveBtt.setOnClickListener {
-                val date = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(Date(currentTimeMillis()))
-                var fileStream: OutputStream? = null
-                try {
-                    fileStream = VideoDownloadManager.setupStream(
-                        it.context,
-                        "logcat_${date}",
-                        null,
-                        "txt",
-                        false
-                    ).openNew()
-                    fileStream.writer().use { writer -> writer.write(logList.joinToString("\n")) }
-                    dialog.dismissSafe(activity)
-                } catch (t: Throwable) {
-                    logError(t)
-                    showToast(t.message)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            AppButton(
+                                text = stringResource(R.string.sort_copy),
+                                style = AppButtonStyle.Secondary,
+                                onClick = {
+                                    clipboardHelper(txt("Logcat"), logList.joinToString("\n"))
+                                    dismiss()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            AppButton(
+                                text = stringResource(R.string.sort_clear),
+                                style = AppButtonStyle.Secondary,
+                                onClick = {
+                                    Runtime.getRuntime().exec("logcat -c")
+                                    dismiss()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            AppButton(
+                                text = stringResource(R.string.sort_save),
+                                style = AppButtonStyle.Primary,
+                                onClick = {
+                                    val date = SimpleDateFormat("yyyy_MM_dd_HH_mm", Locale.getDefault()).format(Date(currentTimeMillis()))
+                                    try {
+                                        val fileStream = VideoDownloadManager.setupStream(
+                                            pref.context,
+                                            "logcat_${date}",
+                                            null,
+                                            "txt",
+                                            false
+                                        ).openNew()
+                                        fileStream.writer().use { writer -> writer.write(logList.joinToString("\n")) }
+                                        dismiss()
+                                    } catch (t: Throwable) {
+                                        logError(t)
+                                        showToast(t.message)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
-            }
-
-            binding.closeBtt.setOnClickListener {
-                dialog.dismissSafe(activity)
             }
 
             return@setOnPreferenceClickListener true

@@ -110,13 +110,35 @@
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/subtitles_sync_btt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_centerVertical="true"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_toEndOf="@id/subtitles_text"
+                        android:background="@drawable/home_provider_pill_bg"
+                        android:clickable="true"
+                        android:contentDescription="@string/subtitle_offset"
+                        android:drawablePadding="6dp"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:paddingHorizontal="12dp"
+                        android:text="@string/subtitle_offset"
+                        android:textColor="?attr/textColor"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        app:drawableStartCompat="@drawable/ic_outline_subtitles_24"
+                        app:drawableTint="?attr/textColor" />
+
+                    <TextView
                         android:id="@+id/subtitles_encoding_format"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_centerVertical="true"
                         android:layout_gravity="center"
                         android:layout_toStartOf="@+id/subtitle_settings_btt"
-                        android:layout_toEndOf="@id/subtitles_text"
+                        android:layout_toEndOf="@id/subtitles_sync_btt"
                         android:focusable="true"
                         android:foreground="@drawable/outline_drawable_forced"
                         android:gravity="start"

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.compose
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusRequester.Companion.FocusRequesterFactory.component1
 import androidx.compose.ui.focus.FocusRequester.Companion.FocusRequesterFactory.component2
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.check
+import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.mihon.material.padding
 import org.jetbrains.compose.resources.painterResource
 
@@ -53,8 +56,12 @@ fun ActionDialog(
     dismiss: () -> Unit,
     confirm: () -> Unit
 ) {
+    val colors = CloudStreamTheme.colors
+    val dialogShape = CloudStreamTheme.shapes.dialog
     AlertDialog(
-        containerColor = MaterialTheme.colorScheme.background,
+        shape = dialogShape,
+        containerColor = colors.background,
+        modifier = Modifier.border(1.dp, colors.border, dialogShape),
         onDismissRequest = dismiss,
         title = {
             if (icon == null) {
@@ -121,8 +128,8 @@ fun SingleSelectDialog(
 @Composable
 fun <T> SingleSelectDialog(
     modifier: Modifier = Modifier,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = MaterialTheme.colorScheme.background,
+    shape: Shape = CloudStreamTheme.shapes.dialog,
+    containerColor: Color = CloudStreamTheme.colors.background,
     iconContentColor: Color = AlertDialogDefaults.iconContentColor,
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     icon: @Composable (() -> Unit)? = null,
@@ -145,7 +152,7 @@ fun <T> SingleSelectDialog(
     AlertDialog(
         properties = properties,
         tonalElevation = tonalElevation,
-        modifier = modifier,
+        modifier = modifier.border(1.dp, CloudStreamTheme.colors.border, shape),
         icon = icon,
         shape = shape,
         iconContentColor = iconContentColor,
@@ -295,13 +302,19 @@ fun <T> SingleSelectionItem(
     selectedPainter: Painter,
     onClick: () -> Unit,
 ) {
+    val itemShape = CloudStreamTheme.shapes.button
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .rounded()
+            .tvFocus(
+                shape = itemShape,
+                focusedScale = if (CloudStreamTheme.isTv) 1.02f else 1.0f,
+            )
+            .clip(itemShape)
             .clickable(
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isSelected) {
@@ -335,8 +348,8 @@ fun <T> SingleSelectionItem(
 @Composable
 fun <T> MultiSelectDialog(
     modifier: Modifier = Modifier,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = MaterialTheme.colorScheme.background,
+    shape: Shape = CloudStreamTheme.shapes.dialog,
+    containerColor: Color = CloudStreamTheme.colors.background,
     iconContentColor: Color = AlertDialogDefaults.iconContentColor,
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     icon: @Composable (() -> Unit)? = null,
@@ -364,7 +377,7 @@ fun <T> MultiSelectDialog(
     AlertDialog(
         properties = properties,
         tonalElevation = tonalElevation,
-        modifier = modifier,
+        modifier = modifier.border(1.dp, CloudStreamTheme.colors.border, shape),
         icon = icon,
         shape = shape,
         iconContentColor = iconContentColor,
