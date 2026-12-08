@@ -580,8 +580,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             layoutParams = params
         }*/
 
+        val isRootFloatingNavDestination = listOf(
+            R.id.navigation_home,
+            R.id.navigation_search,
+            R.id.navigation_library,
+            R.id.navigation_downloads,
+            R.id.navigation_settings,
+        ).contains(destination.id)
+
         binding?.apply {
-            val showFloatingNav = isNavVisible && !isLandscape() && !isLayout(TV or EMULATOR)
+            val showFloatingNav =
+                isRootFloatingNavDestination && !isLandscape() && !isLayout(TV or EMULATOR)
             floatingNavVisible = showFloatingNav
             navRailView.isVisible = isNavVisible && isLandscape()
             navView.isVisible = false
