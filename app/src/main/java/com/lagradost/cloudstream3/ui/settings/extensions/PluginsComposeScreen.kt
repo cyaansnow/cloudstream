@@ -1,7 +1,5 @@
 package com.lagradost.cloudstream3.ui.settings.extensions
 
-import android.content.Intent
-import android.net.Uri
 import android.text.format.Formatter.formatFileSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,12 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.plugins.PluginManager
@@ -70,84 +61,6 @@ import com.lagradost.cloudstream4.compose.components.TopAppBar
 import com.lagradost.cloudstream4.compose.components.glassSurface
 import com.lagradost.cloudstream4.compose.tvFocus
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import java.net.HttpURLConnection
-import java.net.URL
-
-private enum class ProviderHealthStatus {
-    Checking,
-    Online,
-    Cloudflare,
-    Down,
-}
-
-private data class ProviderHealthResult(
-    val status: ProviderHealthStatus,
-    val mainUrl: String,
-)
-
-private fun resolvePluginMainUrl(data: PluginViewData): String? {
-    val meta = data.pluginWrapper.plugin
-    val apis = synchronized(APIHolder.apis) { APIHolder.apis.toList() }
-    val matched = apis.firstOrNull { api ->
-        val src = api.sourcePlugin
-        (!src.isNullOrBlank() && (
-            src.endsWith("/${meta.internalName}.cs3", ignoreCase = true) ||
-                src.contains(meta.internalName, ignoreCase = true)
-            )) || api.name.equals(meta.name.removeSuffix("Provider"), ignoreCase = true)
-    }
-    return matched?.mainUrl?.trim()?.takeIf { it.startsWith("http") }
-}
-
-private fun probeProviderUrl(url: String): ProviderHealthStatus {
-    return runCatching {
-        fun doRequest(method: String): Pair<Int, String?> {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                instanceFollowRedirects = true
-                connectTimeout = 4_500
-                readTimeout = 4_500
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-                )
-            }
-            val code = conn.responseCode
-            val server = conn.getHeaderField("Server")
-            val cfMitigated = conn.getHeaderField("cf-mitigated")
-            conn.disconnect()
-            return code to (cfMitigated ?: server)
-        }
-
-        var (code, headerHint) = doRequest("HEAD")
-        if (code == 405 || code == 501) {
-            val getRes = doRequest("GET")
-            code = getRes.first
-            headerHint = getRes.second
-        }
-
-        val isCf = (code == 403 || code == 503) &&
-            (headerHint?.contains("cloudflare", ignoreCase = true) == true ||
-                headerHint?.contains("challenge", ignoreCase = true) == true)
-
-        when {
-            isCf -> ProviderHealthStatus.Cloudflare
-            code in 200..399 -> ProviderHealthStatus.Online
-            code == 403 || code == 429 -> ProviderHealthStatus.Cloudflare
-            else -> ProviderHealthStatus.Down
-        }
-    }.getOrDefault(ProviderHealthStatus.Down)
-}
 
 @Composable
 fun PluginsComposeScreen(
@@ -173,49 +86,6 @@ fun PluginsComposeScreen(
     val listState = rememberLazyListState()
     val navBottomPadding = if (isTv) spacing.tvOverscanVertical
     else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + spacing.lg
-    val scope = rememberCoroutineScope()
-    val healthResults = remember { mutableStateMapOf<String, ProviderHealthResult>() }
-    var healthJob by remember { mutableStateOf<Job?>(null) }
-    val isCheckingHealth = healthJob?.isActive == true
-
-    fun toggleHealthCheck() {
-        if (isCheckingHealth) {
-            healthJob?.cancel()
-            healthJob = null
-            return
-        }
-        val targets = plugins.mapNotNull { item ->
-            if (!item.isDownloaded) return@mapNotNull null
-            val url = resolvePluginMainUrl(item) ?: return@mapNotNull null
-            val key = "${item.pluginWrapper.repositoryData.url}_${item.pluginWrapper.plugin.internalName}"
-            Triple(key, url, item)
-        }
-        if (targets.isEmpty()) return
-
-        targets.forEach { (key, url, _) ->
-            healthResults[key] = ProviderHealthResult(ProviderHealthStatus.Checking, url)
-        }
-
-        healthJob = scope.launch {
-            val semaphore = Semaphore(3)
-            withContext(Dispatchers.IO) {
-                coroutineScope {
-                    targets.mapIndexed { idx, (key, url, _) ->
-                        async {
-                            delay(idx * 80L)
-                            semaphore.withPermit {
-                                val status = withTimeoutOrNull(5_500L) {
-                                    probeProviderUrl(url)
-                                } ?: ProviderHealthStatus.Down
-                                healthResults[key] = ProviderHealthResult(status, url)
-                            }
-                        }
-                    }.awaitAll()
-                }
-            }
-            healthJob = null
-        }
-    }
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > 0) {
@@ -240,13 +110,6 @@ fun PluginsComposeScreen(
                 }
             },
             actions = {
-                if (plugins.any { it.isDownloaded }) {
-                    AppButton(
-                        text = if (isCheckingHealth) "Stop" else "Check",
-                        onClick = { toggleHealthCheck() },
-                        style = if (isCheckingHealth) AppButtonStyle.Primary else AppButtonStyle.Secondary,
-                    )
-                }
                 if (!isLocal) {
                     AppIconButton(onClick = onLanguageFilter) {
                         Icon(
@@ -343,10 +206,8 @@ fun PluginsComposeScreen(
                     items = plugins,
                     key = { "${it.pluginWrapper.repositoryData.url}_${it.pluginWrapper.plugin.internalName}" },
                 ) { item ->
-                    val itemKey = "${item.pluginWrapper.repositoryData.url}_${item.pluginWrapper.plugin.internalName}"
                     PluginRowCard(
                         data = item,
-                        health = healthResults[itemKey],
                         onAction = { onPluginAction(item.pluginWrapper) },
                         onClick = { onPluginDetails(item) },
                     )
@@ -359,11 +220,9 @@ fun PluginsComposeScreen(
 @Composable
 private fun PluginRowCard(
     data: PluginViewData,
-    health: ProviderHealthResult? = null,
     onAction: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     val isTv = CloudStreamTheme.isTv
     val colors = CloudStreamTheme.colors
     val spacing = CloudStreamTheme.spacing
@@ -442,39 +301,6 @@ private fun PluginRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            if (health != null) {
-                val statusColor = when (health.status) {
-                    ProviderHealthStatus.Online -> Color(0xFF22C55E)
-                    ProviderHealthStatus.Cloudflare -> Color(0xFFF59E0B)
-                    ProviderHealthStatus.Down -> Color(0xFFEF4444)
-                    ProviderHealthStatus.Checking -> colors.onSurfaceVariant
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .clickable {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(health.mainUrl)))
-                            }
-                        },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(statusColor),
-                    )
-                    Text(
-                        text = health.mainUrl.removePrefix("https://").removePrefix("http://").trimEnd('/'),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
 
