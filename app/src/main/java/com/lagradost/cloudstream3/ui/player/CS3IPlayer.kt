@@ -179,6 +179,9 @@ class CS3IPlayer : IPlayer {
     private var currentDownloadedFile: ExtractorUri? = null
     private var hasUsedFirstRender = false
 
+    /** Loads the previews of the current link, once it plays */
+    private var pendingPreview: (() -> Unit)? = null
+
     private var currentWindow: Int = 0
     private var playbackPosition: Long = 0
 
@@ -309,11 +312,17 @@ class CS3IPlayer : IPlayer {
         // release the current exoplayer and cache
         releasePlayer()
 
+        pendingPreview = null
         if (link != null) {
             // only video support atm
             (imageGenerator as? PreviewGenerator)?.let { gen ->
                 if (preview) {
-                    gen.load(link, sameEpisode)
+                    // Load the previews once the link plays. On a host that doesn't answer, the
+                    // preview's MediaMetadataRetriever waits in setDataSource, holding a binder
+                    // thread of the media server and one of the app until they run out.
+                    // Another episode's previews go now, this episode's stay until then.
+                    if (!sameEpisode) gen.clear(false)
+                    pendingPreview = { gen.load(link, sameEpisode) }
                 } else {
                     gen.clear(sameEpisode)
                 }
@@ -624,6 +633,8 @@ class CS3IPlayer : IPlayer {
                 removeListener(it)
                 playerListener = null
             }
+            // LiveHelper's map holds the player through its listener, so it is never freed otherwise
+            LiveHelper.unregisterPlayer(this)
             stop()
             release()
         }
@@ -660,6 +671,7 @@ class CS3IPlayer : IPlayer {
     }
 
     override fun release() {
+        pendingPreview = null
         imageGenerator.release()
         releasePlayer()
     }
@@ -671,6 +683,7 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
+        private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
 
         /**
          * Single shared engine, to minimize the overhead of maintaining many as:
@@ -1028,7 +1041,9 @@ class CS3IPlayer : IPlayer {
                             if (lastTimeStamp.skipToNextEpisode) {
                                 handleEvent(CSPlayerEvent.NextEpisode, source)
                             } else {
-                                seekTo(lastTimeStamp.timestamp.endMs + 1L)
+                                // A small margin past the end so the last frames
+                                // of the skipped section are not shown
+                                seekTo(lastTimeStamp.timestamp.endMs + SKIP_CHAPTER_END_MARGIN_MS)
                             }
                             event(TimestampSkippedEvent(timestamp = lastTimeStamp, source = source))
                         }
@@ -1599,12 +1614,13 @@ class CS3IPlayer : IPlayer {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    // If the Network fails then ignore the exception if the duration is set.
+                    // If the Network fails then ignore the exception if the stream has started playing.
                     // This is to switch mirrors automatically if the stream has not been fetched, but
-                    // allow playing the buffer without internet as then the duration is fetched.
+                    // allow playing the buffer without internet. The duration alone does not tell:
+                    // a HLS playlist gives it before any of the video has loaded.
                     when {
                         error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
-                                && exoPlayer?.duration != TIME_UNSET -> {
+                                && exoPlayer?.duration != TIME_UNSET && hasUsedFirstRender -> {
                             exoPlayer?.prepare()
                         }
 
@@ -1729,6 +1745,8 @@ class CS3IPlayer : IPlayer {
         }
         Log.i(TAG, "Rendered first frame")
         hasUsedFirstRender = true
+        pendingPreview?.invoke()
+        pendingPreview = null
 
         setPreferredSubtitles(currentSubtitles)
         val format = exoPlayer?.videoFormat
